@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Buduje dodatek Claude PL ze źródeł w src/.
+"""Builds the Claude PL add-on from src/.
 
-  extension/                 — gotowe pliki dodatku (używane przez install.py z repozytorium)
-  dist/claude-pl-install.py  — instalator w jednym pliku, z wbudowanym dodatkiem (do Releases)
+  extension/                 — the add-on files (used by install.py from the repository)
+  dist/claude-pl-install.py  — single-file installer with the add-on embedded (for Releases)
 
-Słownik tłumaczeń: src/code-dict.json (angielski tekst → polski).
+Translation dictionary: src/code-dict.json (English text → Polish).
 """
 import base64
 import json
@@ -39,7 +39,7 @@ def build_preload():
     # 3. Translator for the rest of the interface.
     anchor = "  console.info('ClaudePL:UI:ready');"
     if base.count(anchor) != 1:
-        raise SystemExit('Nie znaleziono miejsca wstawienia w addon-preload.base.cjs')
+        raise SystemExit('Insertion point not found in addon-preload.base.cjs')
     return base.replace(anchor, read('codeui.js') + anchor), len(dictionary)
 
 
@@ -62,14 +62,14 @@ def main():
         installer = f.read()
     marker = 'EMBEDDED = {}'
     if installer.count(marker) != 1:
-        raise SystemExit('install.py nie zawiera znacznika EMBEDDED = {}')
+        raise SystemExit('install.py has no EMBEDDED = {} marker')
     installer = installer.replace(marker, 'EMBEDDED = ' + json.dumps(files, indent=0))
     os.makedirs(DIST, exist_ok=True)
     target = os.path.join(DIST, 'claude-pl-install.py')
     with open(target, 'w', encoding='utf8') as f:
         f.write(installer)
     os.chmod(target, 0o755)
-    print(f'Zbudowano dodatek ({count} tłumaczeń) i {os.path.relpath(target, HERE)}')
+    print(f'Built the add-on ({count} translations) and {os.path.relpath(target, HERE)}')
 
 
 if __name__ == '__main__':

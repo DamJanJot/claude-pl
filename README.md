@@ -1,75 +1,80 @@
 # Claude PL
 
-Nieoficjalne polskie tłumaczenie aplikacji **Claude Desktop** na Linuksa, razem z trybem Code i Ustawieniami.
+**English** | [Polski](README.pl.md)
 
-> **To nie jest produkt Anthropic.** Projekt nie jest powiązany z Anthropic ani przez nią wspierany. Repozytorium nie zawiera żadnych plików aplikacji Claude. Instalator działa na Twojej własnej, oficjalnej instalacji Claude Desktop.
+An unofficial Polish translation of the **Claude Desktop** app for Linux, including Claude Code (the Code tab) and Settings.
 
-## Jak to działa
+[![Latest release](https://img.shields.io/github/v/release/DamJanJot/claude-pl)](https://github.com/DamJanJot/claude-pl/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Instalator tworzy **osobną kopię** zainstalowanej aplikacji Claude Desktop w `~/.local/share/claude-pl` i dodaje do menu aplikacji skrót **Claude PL**. Oryginalny Claude zostaje nietknięty i działa jak wcześniej.
+> **This is not an Anthropic product.** It is not affiliated with or endorsed by Anthropic. The repository contains no Claude app files; the installer works on your own official Claude Desktop installation.
 
-W kopii działa niewielki dodatek, który podmienia angielskie teksty interfejsu na polskie, bezpośrednio na ekranie:
+## How it works
 
-- około 3500 tekstów: menu, okna, przyciski, tryb Code, Ustawienia, podpowiedzi,
-- teksty z liczbami i datami, np. „Resets at 4:00 PM” → „Odnowienie o 16:00”,
-- menu systemowe aplikacji (Plik, Edytuj, Widok, Przejdź, Pomoc).
+The installer makes a **separate copy** of your installed Claude Desktop app in `~/.local/share/claude-pl` and adds a **Claude PL** entry to your application menu. Your original Claude stays untouched and keeps working as before.
 
-Treści nie są tłumaczone ani czytane. Dodatek nie dotyka Twoich wiadomości, odpowiedzi Claude, kodu, terminala, pól tekstowych ani nazw sesji. Działa wyłącznie lokalnie i niczego nie wysyła.
+Inside the copy, a small add-on replaces the English interface text with Polish, right on screen:
 
-## Instalacja
+- about 3,700 strings: menus, dialogs, buttons, the Code tab, Settings, tooltips,
+- text with numbers and dates, e.g. "Resets at 4:00 PM" → "Odnowienie o 16:00",
+- the app's native menu (File, Edit, View, Go, Help).
 
-Wymagania: Linux, oficjalna aplikacja Claude Desktop (np. pakiet `claude-desktop`) i Python 3.
+Content is never translated or read. The add-on does not touch your messages, Claude's replies, code, the terminal, text fields or session titles. It runs locally and sends nothing anywhere.
 
-1. Pobierz plik **`claude-pl-install.py`** z zakładki [Releases](../../releases/latest).
-2. Uruchom go (bez `sudo`):
+You can switch between Polish and the original English at any time in **Settings → Language**.
+
+## Install
+
+Requirements: Linux, the official Claude Desktop app (for example the `claude-desktop` package), and Python 3.
+
+1. Download **`claude-pl-install.py`** from [Releases](https://github.com/DamJanJot/claude-pl/releases/latest).
+2. Run it (without `sudo`):
 
    ```bash
    python3 claude-pl-install.py
    ```
 
-3. Uruchom **Claude PL** z menu aplikacji, zaloguj się i wybierz w **Settings → Language** kafelek **Polski**.
+3. Start **Claude PL** from the application menu, sign in, and pick the **Polski** tile in **Settings → Language**.
 
-Instalacja z repozytorium działa tak samo:
+Or install from the repository:
 
 ```bash
 git clone https://github.com/DamJanJot/claude-pl.git
 python3 claude-pl/install.py
 ```
 
-### Po aktualizacji Claude
+The installer speaks Polish if your system language is Polish. Use `--lang en` or `--lang pl` to choose.
 
-Claude PL to kopia aplikacji z chwili instalacji. Po aktualizacji oficjalnego Claude uruchom instalator ponownie. Zrobi nową kopię z aktualnej wersji, a Twoje logowanie i ustawienia zostaną.
+### After a Claude update
 
-### Przełączanie języka
+Claude PL is a copy of the app as it was when you installed it. After the official Claude updates, run the installer again: it makes a fresh copy from the current version and keeps your sign-in and settings.
 
-W **Ustawienia → Język** kafelek **Polski** włącza tłumaczenie, a wybór innego języka je wyłącza. Brakujące tłumaczenia pozostają po angielsku.
-
-### Odinstalowanie
+### Uninstall
 
 ```bash
-python3 claude-pl-install.py --uninstall          # profil (logowanie) zostaje
-python3 claude-pl-install.py --uninstall --purge  # usuwa wszystko
+python3 claude-pl-install.py --uninstall          # keeps the profile (sign-in)
+python3 claude-pl-install.py --uninstall --purge  # removes everything
 ```
 
-## Znalazłeś tekst po angielsku?
+## Found English text?
 
-Otwórz zgłoszenie (Issue) z angielskim tekstem albo zrzutem ekranu. Możesz też od razu dodać tłumaczenie do `src/code-dict.json` i wysłać pull request.
+[Open an issue](https://github.com/DamJanJot/claude-pl/issues/new/choose) with the English text or a screenshot, or add the translation to `src/code-dict.json` and send a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Dla programistów
+## For developers
 
 ```
-src/code-dict.json         słownik: angielski tekst → polski
-src/codeui.js              tłumaczenie interfejsu, wzorce dla liczb i dat, ochrona treści
-src/langpicker.js          kafelek „Polski” w oknie wyboru języka
-src/addon-preload.base.cjs bazowy skrypt dodatku (przełącznik PL/EN, pasek boczny)
-src/loader.cjs             ładowanie dodatku w procesie głównym aplikacji
-src/native-labels.json     tłumaczenia menu systemowego
-install.py                 instalator
-build.py                   buduje extension/ oraz dist/claude-pl-install.py
+src/code-dict.json          dictionary: English text → Polish
+src/codeui.js               interface translator, number/date patterns, content protection
+src/langpicker.js           the "Polski" tile in the language picker
+src/addon-preload.base.cjs  base add-on script (PL/EN switch, sidebar)
+src/loader.cjs              loads the add-on in the app's main process
+src/native-labels.json      native menu translations
+install.py                  installer
+build.py                    builds extension/ and dist/claude-pl-install.py
 ```
 
-Po zmianach w `src/` uruchom `python3 build.py`, a potem `python3 install.py`.
+After changing anything in `src/`, run `python3 build.py`, then `python3 install.py`.
 
-## Licencja
+## License
 
-[MIT](LICENSE). Claude i Anthropic są znakami towarowymi Anthropic PBC.
+[MIT](LICENSE). Claude and Anthropic are trademarks of Anthropic PBC.

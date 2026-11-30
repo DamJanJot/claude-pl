@@ -1,0 +1,27 @@
+name: Bug / Błąd
+description: The installer or the app copy does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / Co się stało
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Installer output / Wynik instalatora
+      render: text
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution / Dystrybucja
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Claude Desktop version / Wersja Claude Desktop
+      placeholder: "6.28899.6"

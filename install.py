@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Claude PL — instalator nieoficjalnego polskiego tłumaczenia Claude Desktop (Linux).
+"""Claude PL — installer for the unofficial Polish translation of Claude Desktop (Linux).
 
-Tworzy osobną kopię zainstalowanej aplikacji Claude Desktop w
-~/.local/share/claude-pl, wpina do niej dodatek tłumaczący interfejs
-i dodaje skrót „Claude PL” do menu aplikacji. Oryginalna instalacja
-Claude nie jest zmieniana.
+Makes a separate copy of the installed Claude Desktop app in
+~/.local/share/claude-pl, adds the add-on that translates the interface,
+and adds a "Claude PL" entry to the application menu. The original
+Claude installation is not changed.
 
-Użycie:
-  python3 install.py              # instalacja lub aktualizacja
-  python3 install.py --uninstall  # usuwa Claude PL (profil zostaje)
-  python3 install.py --uninstall --purge  # usuwa także profil (logowanie, ustawienia)
+Usage:
+  python3 install.py                        # install or update
+  python3 install.py --uninstall            # remove Claude PL (keeps the profile)
+  python3 install.py --uninstall --purge    # also remove the profile (sign-in, settings)
+  python3 install.py --lang pl              # installer messages in Polish
 """
 import argparse
 import datetime
@@ -21,17 +22,83 @@ import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.0.0'
+ADDON_VERSION = '1.1.0'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
 SOURCE_CANDIDATES = ['/usr/lib/claude-desktop', '/opt/claude-desktop', '/opt/Claude', '/usr/lib/claude']
 MARKER = 'claude-pl-extension'
 HOOK = ('try{require(require("path").join(process.resourcesPath,"claude-pl-extension","loader.cjs"))}'
-        'catch(_){console.warn("Claude PL: nie udało się załadować dodatku.")}\n')
+        'catch(_){console.warn("Claude PL: the add-on could not be loaded.")}\n')
 KEEP_VERSIONS = 2
 # Filled in by build.py for the single-file installer (dist/claude-pl-install.py).
 EMBEDDED = {}
+
+MESSAGES = {
+    'en': {
+        'error': 'Error: ',
+        'missing_file': 'extension/{name} is missing next to the installer. Download the whole repository '
+                        'or the ready-made claude-pl-install.py from Releases.',
+        'bad_source': 'there is no Claude Desktop in {path} (resources/app.asar or claude-desktop is missing).',
+        'no_source': 'Claude Desktop was not found. Install the official Claude app first, '
+                     'or point to its folder: --source /path/to/claude-desktop',
+        'unpacked_main': 'the main script {main} is outside the archive; this Claude version is not supported.',
+        'verify_failed': 'the modified app.asar could not be verified.',
+        'source': 'Source:  {source} (Claude {version})',
+        'copy': 'Copy:    {target}',
+        'hooked': 'Add-on hooked into {main}.',
+        'done': '\nDone. Start "Claude PL" from the application menu, or run:',
+        'quit_first': 'If Claude PL is already running, quit it first with Ctrl+Q.',
+        'language': 'To turn Polish on, go to Settings → Language and pick the "Polski" tile.',
+        'removed_all': 'Removed Claude PL together with its profile.',
+        'removed': 'Removed Claude PL. The profile (sign-in, settings) is still in {path}/profile.',
+        'purge_hint': 'To remove the profile as well, run: python3 install.py --uninstall --purge',
+        'linux_only': 'the installer only works on Linux.',
+        'no_root': 'do not run the installer as root or with sudo.',
+        'comment': 'Claude Desktop with the unofficial Polish translation',
+        'help': 'Installer for Claude PL (unofficial Polish translation of Claude Desktop).',
+        'h_source': 'folder of the installed Claude Desktop app (detected by default)',
+        'h_base': 'where to install Claude PL',
+        'h_no_desktop': 'do not add an application menu entry',
+        'h_uninstall': 'remove Claude PL',
+        'h_purge': 'with --uninstall, also remove the profile',
+        'h_lang': 'installer language: en or pl (default: from the system language)',
+    },
+    'pl': {
+        'error': 'Błąd: ',
+        'missing_file': 'brak pliku extension/{name} obok instalatora. Pobierz całe repozytorium '
+                        'albo gotowy plik claude-pl-install.py z zakładki Releases.',
+        'bad_source': 'w {path} nie ma Claude Desktop (brak resources/app.asar lub pliku claude-desktop).',
+        'no_source': 'nie znaleziono Claude Desktop. Zainstaluj najpierw oficjalną aplikację Claude '
+                     'albo wskaż jej folder: --source /ścieżka/do/claude-desktop',
+        'unpacked_main': 'plik startowy {main} jest poza archiwum; ta wersja Claude nie jest obsługiwana.',
+        'verify_failed': 'weryfikacja zmodyfikowanego app.asar nie powiodła się.',
+        'source': 'Źródło: {source} (Claude {version})',
+        'copy': 'Kopia:  {target}',
+        'hooked': 'Dodatek wpięty w {main}.',
+        'done': '\nGotowe. Uruchom „Claude PL” z menu aplikacji albo poleceniem:',
+        'quit_first': 'Jeśli Claude PL już działa, zamknij go najpierw przez Ctrl+Q.',
+        'language': 'Polski włączysz w Ustawienia → Język, wybierając kafelek „Polski”.',
+        'removed_all': 'Usunięto Claude PL razem z profilem.',
+        'removed': 'Usunięto Claude PL. Profil (logowanie, ustawienia) został w {path}/profile.',
+        'purge_hint': 'Aby usunąć także profil, uruchom: python3 install.py --uninstall --purge',
+        'linux_only': 'instalator działa tylko na Linuksie.',
+        'no_root': 'nie uruchamiaj instalatora jako root ani przez sudo.',
+        'comment': 'Claude Desktop z nieoficjalnym polskim tłumaczeniem',
+        'help': 'Instalator Claude PL (nieoficjalne polskie tłumaczenie Claude Desktop).',
+        'h_source': 'folder zainstalowanej aplikacji Claude Desktop (domyślnie wykrywany)',
+        'h_base': 'gdzie zainstalować Claude PL',
+        'h_no_desktop': 'nie dodawaj skrótu do menu aplikacji',
+        'h_uninstall': 'usuń Claude PL',
+        'h_purge': 'przy --uninstall usuń także profil',
+        'h_lang': 'język instalatora: en lub pl (domyślnie: język systemu)',
+    },
+}
+LANG = 'pl' if any(os.environ.get(v, '').lower().startswith('pl') for v in ('LC_ALL', 'LC_MESSAGES', 'LANG')) else 'en'
+
+
+def t(key, **values):
+    return MESSAGES[LANG][key].format(**values)
 
 
 def extension_file(name):
@@ -45,7 +112,7 @@ def extension_file(name):
 
 
 def fail(message):
-    print('Błąd: ' + message, file=sys.stderr)
+    print(t('error') + message, file=sys.stderr)
     sys.exit(1)
 
 
@@ -55,9 +122,8 @@ def find_source(explicit):
                 os.path.isfile(os.path.join(path, 'claude-desktop')):
             return os.path.realpath(path)
     if explicit:
-        fail(f'w {explicit} nie ma Claude Desktop (brak resources/app.asar lub pliku claude-desktop).')
-    fail('nie znaleziono Claude Desktop. Zainstaluj najpierw oficjalną aplikację Claude '
-         'albo wskaż jej folder: --source /ścieżka/do/claude-desktop')
+        fail(t('bad_source', path=explicit))
+    fail(t('no_source'))
 
 
 # --- asar ------------------------------------------------------------------
@@ -102,7 +168,7 @@ def patch_asar(path):
     main = os.path.normpath(meta.get('main', '.vite/build/index.pre.js')).replace(os.sep, '/')
     entry = asar_entry(header, main)
     if entry.get('unpacked'):
-        fail(f'plik startowy {main} jest poza archiwum; ta wersja Claude nie jest obsługiwana.')
+        fail(t('unpacked_main', main=main))
     original = payload[int(entry['offset']):int(entry['offset']) + entry['size']].decode('utf8')
     if MARKER in original:
         return main, False
@@ -130,7 +196,7 @@ def patch_asar(path):
     with open(path, 'rb') as f:
         f.seek(base2 + int(entry2['offset']))
         if f.read(entry2['size']) != data:
-            fail('weryfikacja zmodyfikowanego app.asar nie powiodła się.')
+            fail(t('verify_failed'))
     return main, True
 
 
@@ -167,16 +233,15 @@ def write_file(path, text, mode=0o600):
 def install(args):
     for name in EXTENSION_FILES:
         if name not in EMBEDDED and not os.path.isfile(os.path.join(EXTENSION_SRC, name)):
-            fail(f'brak pliku extension/{name} obok instalatora. Pobierz całe repozytorium '
-                 'albo gotowy plik claude-pl-install.py z zakładki Releases.')
+            fail(t('missing_file', name=name))
     source = find_source(args.source)
     base = os.path.abspath(os.path.expanduser(args.base))
     version = app_version(source)
     stamp = datetime.datetime.now().strftime('%Y%m%d%H%M%S')
     versions = os.path.join(base, 'versions')
     target = os.path.join(versions, f'{version}-{stamp}')
-    print(f'Źródło: {source} (Claude {version})')
-    print(f'Kopia:  {target}')
+    print(t('source', source=source, version=version))
+    print(t('copy', target=target))
     os.makedirs(versions, exist_ok=True)
     copy_app(source, target)
     try:
@@ -189,7 +254,7 @@ def install(args):
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
         raise
-    print(f'Dodatek wpięty w {main}.')
+    print(t('hooked', main=main))
 
     profile = os.path.join(base, 'profile')
     launcher = os.path.join(base, 'claude-pl')
@@ -217,15 +282,17 @@ def install(args):
             '[Desktop Entry]',
             'Type=Application',
             'Name=Claude PL',
-            'Comment=Claude Desktop z nieoficjalnym polskim tłumaczeniem',
+            'Comment=' + MESSAGES['en']['comment'],
+            'Comment[pl]=' + MESSAGES['pl']['comment'],
             f'Exec="{launcher}" %U',
             f'Icon={target}/resources/icon.png',
             'Terminal=false',
             'Categories=Network;Office;',
             'X-Claude-PL-Managed=true',
             '']), 0o644)
-        subprocess.run(['update-desktop-database', applications], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, check=False) if shutil.which('update-desktop-database') else None
+        if shutil.which('update-desktop-database'):
+            subprocess.run(['update-desktop-database', applications], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False)
 
     # Keep only the newest copies (and never the one just made).
     copies = sorted((d for d in os.listdir(versions) if os.path.isdir(os.path.join(versions, d))),
@@ -234,10 +301,10 @@ def install(args):
         if os.path.join(versions, old) != target:
             shutil.rmtree(os.path.join(versions, old), ignore_errors=True)
 
-    print('\nGotowe. Uruchom „Claude PL” z menu aplikacji albo poleceniem:')
+    print(t('done'))
     print(f'  {launcher}')
-    print('Jeśli Claude PL już działa, zamknij go najpierw przez Ctrl+Q.')
-    print('Język przełączysz w Ustawienia → Język (kafelek „Polski”).')
+    print(t('quit_first'))
+    print(t('language'))
 
 
 def uninstall(args):
@@ -245,31 +312,36 @@ def uninstall(args):
     desktop = os.path.expanduser('~/.local/share/applications/claude-pl.desktop')
     if os.path.exists(desktop):
         os.remove(desktop)
-    for name in ['versions']:
-        shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+    shutil.rmtree(os.path.join(base, 'versions'), ignore_errors=True)
     for name in ['claude-pl', 'installation.json']:
         if os.path.exists(os.path.join(base, name)):
             os.remove(os.path.join(base, name))
     if args.purge:
         shutil.rmtree(base, ignore_errors=True)
-        print('Usunięto Claude PL razem z profilem.')
+        print(t('removed_all'))
     else:
-        print(f'Usunięto Claude PL. Profil (logowanie, ustawienia) został w {base}/profile.')
-        print('Aby usunąć także profil, uruchom: python3 install.py --uninstall --purge')
+        print(t('removed', path=base))
+        print(t('purge_hint'))
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Instalator Claude PL (nieoficjalne polskie tłumaczenie Claude Desktop).')
-    parser.add_argument('--source', help='folder zainstalowanej aplikacji Claude Desktop (domyślnie wykrywany)')
-    parser.add_argument('--base', default='~/.local/share/claude-pl', help='gdzie zainstalować Claude PL')
-    parser.add_argument('--no-desktop', action='store_true', help='nie dodawaj skrótu do menu aplikacji')
-    parser.add_argument('--uninstall', action='store_true', help='usuń Claude PL')
-    parser.add_argument('--purge', action='store_true', help='przy --uninstall usuń także profil')
+    global LANG
+    if '--lang' in sys.argv[1:-1]:
+        requested = sys.argv[sys.argv.index('--lang') + 1]
+        if requested in MESSAGES:
+            LANG = requested
+    parser = argparse.ArgumentParser(description=t('help'))
+    parser.add_argument('--source', help=t('h_source'))
+    parser.add_argument('--base', default='~/.local/share/claude-pl', help=t('h_base'))
+    parser.add_argument('--no-desktop', action='store_true', help=t('h_no_desktop'))
+    parser.add_argument('--uninstall', action='store_true', help=t('h_uninstall'))
+    parser.add_argument('--purge', action='store_true', help=t('h_purge'))
+    parser.add_argument('--lang', choices=sorted(MESSAGES), help=t('h_lang'))
     args = parser.parse_args()
     if sys.platform != 'linux':
-        fail('instalator działa tylko na Linuksie.')
+        fail(t('linux_only'))
     if os.geteuid() == 0:
-        fail('nie uruchamiaj instalatora jako root ani przez sudo.')
+        fail(t('no_root'))
     uninstall(args) if args.uninstall else install(args)
 
 
