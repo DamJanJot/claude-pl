@@ -1,5 +1,6 @@
 # Claude PL
 
+
 **English** | [Polski](README.pl.md)
 
 An unofficial Polish translation of the **Claude Desktop** app for Linux, including Claude Code (the Code tab) and Settings.
@@ -74,6 +75,14 @@ build.py                    builds extension/ and dist/claude-pl-install.py
 ```
 
 After changing anything in `src/`, run `python3 build.py`, then `python3 install.py`.
+
+---
+
+<img width="539" height="380" alt="image" src="https://github.com/user-attachments/assets/d22dde7b-feae-4f7e-97d5-afd1654dac76" />
+
+
+---
+
 
 ## License
 
