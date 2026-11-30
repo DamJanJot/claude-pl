@@ -3,9 +3,11 @@ post_install() {
 ==> Claude PL is per-user. As your normal user (not root), run:
       claude-pl-setup
     Then start "Claude PL" from the application menu.
+    Or run "claude-pl-setup --main" to get Polish in your regular Claude app instead.
 ==> Claude PL działa per użytkownik. Jako zwykły użytkownik (nie root) uruchom:
       claude-pl-setup
     Potem otwórz "Claude PL" z menu aplikacji.
+    Albo uruchom "claude-pl-setup --main", aby mieć polski w zwykłej aplikacji Claude.
 MSG
 }
 
