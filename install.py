@@ -11,18 +11,21 @@ Usage:
   python3 install.py --uninstall            # remove Claude PL (keeps the profile)
   python3 install.py --uninstall --purge    # also remove the profile (sign-in, settings)
   python3 install.py --lang pl              # installer messages in Polish
+  python3 install.py --main                 # make the translated copy the main Claude app
+                                            # (same profile, "Claude" menu entry, auto-update)
 """
 import argparse
 import datetime
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.1.0'
+ADDON_VERSION = '1.2.0'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
@@ -31,6 +34,10 @@ MARKER = 'claude-pl-extension'
 HOOK = ('try{require(require("path").join(process.resourcesPath,"claude-pl-extension","loader.cjs"))}'
         'catch(_){console.warn("Claude PL: the add-on could not be loaded.")}\n')
 KEEP_VERSIONS = 2
+# --main: a claude-desktop wrapper earlier in PATH than /usr/bin, so the app's own
+# menu entry (Exec=claude-desktop) and claude:// links start the translated copy.
+WRAPPER = '~/.local/bin/claude-desktop'
+WRAPPER_MARKER = '# claude-pl-main-wrapper'
 # Filled in by build.py for the single-file installer (dist/claude-pl-install.py).
 EMBEDDED = {}
 
@@ -63,6 +70,13 @@ MESSAGES = {
         'h_uninstall': 'remove Claude PL',
         'h_purge': 'with --uninstall, also remove the profile',
         'h_lang': 'installer language: en or pl (default: from the system language)',
+        'h_main': 'make the translated copy the main Claude app: same profile and sign-in, '
+                  'the regular "Claude" menu entry, rebuilt automatically after Claude updates',
+        'h_if_changed': 'only reinstall when the official Claude app has changed (used by the --main wrapper)',
+        'main_done': '\nDone. The regular "Claude" entry in the application menu now starts Claude with '
+                     'the Polish add-on. Quit Claude with Ctrl+Q and start it again to switch.',
+        'main_path': '{wrapper} must come before /usr/bin in PATH (it does on most systems via ~/.profile).',
+        'up_to_date': 'Claude PL is up to date.',
     },
     'pl': {
         'error': 'Błąd: ',
@@ -92,6 +106,13 @@ MESSAGES = {
         'h_uninstall': 'usuń Claude PL',
         'h_purge': 'przy --uninstall usuń także profil',
         'h_lang': 'język instalatora: en lub pl (domyślnie: język systemu)',
+        'h_main': 'zrób z kopii z tłumaczeniem główną aplikację Claude: ten sam profil i logowanie, '
+                  'zwykły skrót „Claude” w menu, automatyczna przebudowa po aktualizacji Claude',
+        'h_if_changed': 'instaluj tylko, gdy oficjalny Claude się zmienił (używane przez skrypt z --main)',
+        'main_done': '\nGotowe. Zwykły skrót „Claude” w menu aplikacji uruchamia teraz Claude z polskim '
+                     'dodatkiem. Zamknij Claude przez Ctrl+Q i uruchom go ponownie, aby przełączyć.',
+        'main_path': '{wrapper} musi być w PATH przed /usr/bin (zwykle jest, dzięki ~/.profile).',
+        'up_to_date': 'Claude PL jest aktualny.',
     },
 }
 LANG = 'pl' if any(os.environ.get(v, '').lower().startswith('pl') for v in ('LC_ALL', 'LC_MESSAGES', 'LANG')) else 'en'
@@ -222,6 +243,34 @@ def copy_app(source, target):
         os.symlink(sandbox, os.path.join(target, 'chrome-sandbox'))
 
 
+def source_stamp(source):
+    """Size and mtime of the official app.asar, as `stat -c '%s %Y'` prints them."""
+    st = os.stat(os.path.join(source, 'resources', 'app.asar'))
+    return f'{st.st_size} {int(st.st_mtime)}'
+
+
+def standalone_installer():
+    """This installer's source with the add-on embedded, so it can run without the repository."""
+    with open(os.path.abspath(__file__), encoding='utf8') as f:
+        text = f.read()
+    if not EMBEDDED:
+        import base64
+        import zlib
+        files = {name: base64.b64encode(zlib.compress(extension_file(name), 9)).decode('ascii')
+                 for name in EXTENSION_FILES}
+        marker = 'EMBEDDED = ' + '{}'  # split so build.py finds a single marker
+        text = text.replace(marker, 'EMBEDDED = ' + json.dumps(files, indent=0), 1)
+    return text
+
+
+def our_wrapper(path):
+    try:
+        with open(path, encoding='utf8') as f:
+            return WRAPPER_MARKER in f.read(4096)
+    except OSError:
+        return False
+
+
 def write_file(path, text, mode=0o600):
     temporary = path + '.tmp'
     with open(temporary, 'w', encoding='utf8') as f:
@@ -236,6 +285,16 @@ def install(args):
             fail(t('missing_file', name=name))
     source = find_source(args.source)
     base = os.path.abspath(os.path.expanduser(args.base))
+    stamp_file = os.path.join(base, 'source-stamp')
+    launcher = os.path.join(base, 'claude-pl')
+    if args.if_changed and os.path.isfile(launcher):
+        try:
+            with open(stamp_file, encoding='utf8') as f:
+                if f.read().strip() == source_stamp(source):
+                    print(t('up_to_date'))
+                    return
+        except OSError:
+            pass
     version = app_version(source)
     stamp = datetime.datetime.now().strftime('%Y%m%d%H%M%S')
     versions = os.path.join(base, 'versions')
@@ -256,16 +315,14 @@ def install(args):
         raise
     print(t('hooked', main=main))
 
-    profile = os.path.join(base, 'profile')
-    launcher = os.path.join(base, 'claude-pl')
-    write_file(launcher, '\n'.join([
-        '#!/bin/sh',
-        'set -eu',
+    # --main uses Claude's own profile (~/.config/Claude); otherwise a separate one.
+    profile = None if args.main else os.path.join(base, 'profile')
+    write_file(launcher, '\n'.join(['#!/bin/sh', 'set -eu'] + ([] if args.main else [
         'umask 077',
         f'export XDG_CONFIG_HOME="{profile}/config"',
         f'export XDG_CACHE_HOME="{profile}/cache"',
         f'export XDG_DATA_HOME="{profile}/data"',
-        'mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"',
+        'mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"']) + [
         f'exec "{target}/claude-desktop" "$@"',
         '']), 0o700)
     preferences = os.path.join(base, 'preferences.json')
@@ -273,9 +330,43 @@ def install(args):
         write_file(preferences, json.dumps({'mode': 'pl'}) + '\n')
     write_file(os.path.join(base, 'installation.json'), json.dumps({
         'source': source, 'source_version': version, 'copy': target, 'profile': profile,
-        'addon_version': ADDON_VERSION, 'installed': stamp, 'format': 2}, indent=2) + '\n')
+        'addon_version': ADDON_VERSION, 'installed': stamp, 'main': bool(args.main),
+        'format': 2}, indent=2) + '\n')
+    write_file(stamp_file, source_stamp(source) + '\n')
 
-    if not args.no_desktop:
+    wrapper = os.path.expanduser(WRAPPER)
+    desktop = os.path.expanduser('~/.local/share/applications/claude-pl.desktop')
+    if args.main:
+        installer = os.path.join(base, 'installer.py')
+        write_file(installer, standalone_installer(), 0o700)
+        os.makedirs(os.path.dirname(wrapper), exist_ok=True)
+        if os.path.exists(wrapper) and not our_wrapper(wrapper):
+            fail(f'{wrapper} already exists and was not made by Claude PL.')
+        q = shlex.quote
+        write_file(wrapper, '\n'.join([
+            '#!/bin/sh',
+            WRAPPER_MARKER,
+            '# Starts Claude with the Polish add-on (python3 install.py --main).',
+            '# After a Claude update the translated copy is rebuilt first; if anything',
+            '# fails, the official Claude starts instead. Remove: install.py --uninstall',
+            f'base={q(base)}',
+            f'source={q(source)}',
+            'stamp=$(stat -c \'%s %Y\' "$source/resources/app.asar" 2>/dev/null || echo missing)',
+            'if [ "$stamp" != "$(cat "$base/source-stamp" 2>/dev/null)" ]; then',
+            '  flock "$base/.update.lock" python3 "$base/installer.py" --main --if-changed '
+            '--source "$source" >"$base/update.log" 2>&1 || true',
+            'fi',
+            'if [ -x "$base/claude-pl" ] && [ "$stamp" = "$(cat "$base/source-stamp" 2>/dev/null)" ]; then',
+            '  exec "$base/claude-pl" "$@"',
+            'fi',
+            'exec "$source/claude-desktop" "$@"',
+            '']), 0o755)
+        if os.path.exists(desktop):
+            os.remove(desktop)
+    elif our_wrapper(wrapper):
+        os.remove(wrapper)
+
+    if not args.main and not args.no_desktop:
         applications = os.path.expanduser('~/.local/share/applications')
         os.makedirs(applications, exist_ok=True)
         write_file(os.path.join(applications, 'claude-pl.desktop'), '\n'.join([
@@ -301,9 +392,13 @@ def install(args):
         if os.path.join(versions, old) != target:
             shutil.rmtree(os.path.join(versions, old), ignore_errors=True)
 
-    print(t('done'))
-    print(f'  {launcher}')
-    print(t('quit_first'))
+    if args.main:
+        print(t('main_done'))
+        print(t('main_path', wrapper=wrapper))
+    else:
+        print(t('done'))
+        print(f'  {launcher}')
+        print(t('quit_first'))
     print(t('language'))
 
 
@@ -312,8 +407,10 @@ def uninstall(args):
     desktop = os.path.expanduser('~/.local/share/applications/claude-pl.desktop')
     if os.path.exists(desktop):
         os.remove(desktop)
+    if our_wrapper(os.path.expanduser(WRAPPER)):
+        os.remove(os.path.expanduser(WRAPPER))
     shutil.rmtree(os.path.join(base, 'versions'), ignore_errors=True)
-    for name in ['claude-pl', 'installation.json']:
+    for name in ['claude-pl', 'installation.json', 'installer.py', 'source-stamp', 'update.log']:
         if os.path.exists(os.path.join(base, name)):
             os.remove(os.path.join(base, name))
     if args.purge:
@@ -337,6 +434,8 @@ def main():
     parser.add_argument('--uninstall', action='store_true', help=t('h_uninstall'))
     parser.add_argument('--purge', action='store_true', help=t('h_purge'))
     parser.add_argument('--lang', choices=sorted(MESSAGES), help=t('h_lang'))
+    parser.add_argument('--main', action='store_true', help=t('h_main'))
+    parser.add_argument('--if-changed', action='store_true', help=t('h_if_changed'))
     args = parser.parse_args()
     if sys.platform != 'linux':
         fail(t('linux_only'))

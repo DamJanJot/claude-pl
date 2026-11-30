@@ -47,6 +47,14 @@ python3 claude-pl/install.py
 
 The installer speaks Polish if your system language is Polish. Use `--lang en` or `--lang pl` to choose.
 
+### One app instead of two (`--main`)
+
+```bash
+python3 install.py --main
+```
+
+The regular **Claude** menu entry (and `claude://` links) then starts Claude with the Polish add-on, on the same profile as the official app: one sign-in, the same chats and sessions. The separate "Claude PL" entry goes away. The installer adds a `~/.local/bin/claude-desktop` script that rebuilds the copy on the next start after a Claude update, and starts the official Claude if anything fails. Turn Polish on and off in **Settings → Language**. `--uninstall` removes the script too.
+
 ### After a Claude update
 
 Claude PL is a copy of the app as it was when you installed it. After the official Claude updates, run the installer again: it makes a fresh copy from the current version and keeps your sign-in and settings.

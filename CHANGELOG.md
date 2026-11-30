@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 — 2026-11-30
+
+- `install.py --main`: one app instead of two. The regular "Claude" menu entry and `claude://` links start Claude with the Polish add-on, on the official app's profile (same sign-in, chats and sessions). A `~/.local/bin/claude-desktop` script rebuilds the translated copy on the first start after a Claude update and falls back to the official app if that fails. `--uninstall` removes it.
+
 ## 1.1.0 — 2026-11-30
 
 - English README and installer messages, with Polish available (`README.pl.md`, `--lang pl`, or a Polish system language).

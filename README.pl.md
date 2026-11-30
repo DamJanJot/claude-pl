@@ -45,6 +45,14 @@ python3 claude-pl/install.py
 
 Instalator mówi po polsku, gdy system jest po polsku. Język wybierzesz też ręcznie: `--lang pl` lub `--lang en`.
 
+### Jedna aplikacja zamiast dwóch (`--main`)
+
+```bash
+python3 install.py --main
+```
+
+Zwykły skrót **Claude** w menu (i linki `claude://`) uruchamia wtedy Claude z polskim dodatkiem, na tym samym profilu co oficjalna aplikacja: jedno logowanie, te same rozmowy i sesje. Osobny skrót „Claude PL” znika. Instalator dodaje skrypt `~/.local/bin/claude-desktop`, który po aktualizacji Claude sam przebudowuje kopię przy następnym uruchomieniu, a gdy coś się nie uda, startuje oficjalny Claude. Polski włączasz i wyłączasz w **Ustawienia → Język**. `--uninstall` usuwa także ten skrypt.
+
 ### Po aktualizacji Claude
 
 Claude PL to kopia aplikacji z chwili instalacji. Po aktualizacji oficjalnego Claude uruchom instalator ponownie. Zrobi nową kopię z aktualnej wersji, a Twoje logowanie i ustawienia zostaną.
