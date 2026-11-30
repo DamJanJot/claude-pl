@@ -1,5 +1,6 @@
 # Claude PL
 
+![Claude PL — Claude Desktop in Polish](.github/social-preview.png)
 
 **English** | [Polski](README.pl.md)
 

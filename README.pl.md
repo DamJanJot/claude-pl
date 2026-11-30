@@ -1,5 +1,7 @@
 # Claude PL
 
+![Claude PL — Claude Desktop po polsku](.github/social-preview.png)
+
 [English](README.md) | **Polski**
 
 [![Najnowsze wydanie](https://img.shields.io/github/v/release/DamJanJot/claude-pl)](https://github.com/DamJanJot/claude-pl/releases/latest)
