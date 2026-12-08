@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Claude PL — installer for the unofficial Polish translation of Claude Desktop (Linux).
+"""Claude PL — installer for the unofficial Polish translation of Claude Desktop (Linux, Windows).
 
 Makes a separate copy of the installed Claude Desktop app in
-~/.local/share/claude-pl, adds the add-on that translates the interface,
-and adds a "Claude PL" entry to the application menu. The original
-Claude installation is not changed.
+~/.local/share/claude-pl (on Windows: %LOCALAPPDATA%\\claude-pl), adds the
+add-on that translates the interface, and adds a "Claude PL" entry to the
+application menu (on Windows: the Start menu). The original Claude
+installation is not changed.
 
 Usage:
   python3 install.py                        # install or update
@@ -34,6 +35,10 @@ MARKER = 'claude-pl-extension'
 HOOK = ('try{require(require("path").join(process.resourcesPath,"claude-pl-extension","loader.cjs"))}'
         'catch(_){console.warn("Claude PL: the add-on could not be loaded.")}\n')
 KEEP_VERSIONS = 2
+WINDOWS = sys.platform == 'win32'
+# Windows: the Microsoft Store package and the older per-user (Squirrel) install.
+APPX_NAME = 'AnthropicPBC.Claude'
+SHORTCUT_NAME = 'Claude PL.lnk'
 # --main: a claude-desktop wrapper earlier in PATH than /usr/bin, so the app's own
 # menu entry (Exec=claude-desktop) and claude:// links start the translated copy.
 WRAPPER = '~/.local/bin/claude-desktop'
@@ -60,7 +65,7 @@ MESSAGES = {
         'removed_all': 'Removed Claude PL together with its profile.',
         'removed': 'Removed Claude PL. The profile (sign-in, settings) is still in {path}/profile.',
         'purge_hint': 'To remove the profile as well, run: python3 install.py --uninstall --purge',
-        'linux_only': 'the installer only works on Linux.',
+        'linux_only': 'the installer only works on Linux and Windows.',
         'no_root': 'do not run the installer as root or with sudo.',
         'comment': 'Claude Desktop with the unofficial Polish translation',
         'help': 'Installer for Claude PL (unofficial Polish translation of Claude Desktop).',
@@ -77,6 +82,13 @@ MESSAGES = {
                      'the Polish add-on. Quit Claude with Ctrl+Q and start it again to switch.',
         'main_path': '{wrapper} must come before /usr/bin in PATH (it does on most systems via ~/.profile).',
         'up_to_date': 'Claude PL is up to date.',
+        'win_done': '\nDone. Start "Claude PL" from the Start menu.',
+        'win_quit_first': 'If Claude PL is already running, quit it first (tray icon → Quit).',
+        'win_main_done': '\nDone. "Claude PL" in the Start menu starts Claude with the Polish add-on, on the '
+                         'same profile as the official app (one sign-in, the same chats). It rebuilds the copy '
+                         'by itself after a Claude update. Quit the official Claude first (tray icon → Quit): '
+                         'only one of them can run at a time.',
+        'no_exe_hash': 'the app.asar checksum was not found in claude.exe; this Claude version is not supported.',
     },
     'pl': {
         'error': 'Błąd: ',
@@ -96,7 +108,7 @@ MESSAGES = {
         'removed_all': 'Usunięto Claude PL razem z profilem.',
         'removed': 'Usunięto Claude PL. Profil (logowanie, ustawienia) został w {path}/profile.',
         'purge_hint': 'Aby usunąć także profil, uruchom: python3 install.py --uninstall --purge',
-        'linux_only': 'instalator działa tylko na Linuksie.',
+        'linux_only': 'instalator działa tylko na Linuksie i Windows.',
         'no_root': 'nie uruchamiaj instalatora jako root ani przez sudo.',
         'comment': 'Claude Desktop z nieoficjalnym polskim tłumaczeniem',
         'help': 'Instalator Claude PL (nieoficjalne polskie tłumaczenie Claude Desktop).',
@@ -113,9 +125,26 @@ MESSAGES = {
                      'dodatkiem. Zamknij Claude przez Ctrl+Q i uruchom go ponownie, aby przełączyć.',
         'main_path': '{wrapper} musi być w PATH przed /usr/bin (zwykle jest, dzięki ~/.profile).',
         'up_to_date': 'Claude PL jest aktualny.',
+        'win_done': '\nGotowe. Uruchom „Claude PL” z menu Start.',
+        'win_quit_first': 'Jeśli Claude PL już działa, zamknij go najpierw (ikona w zasobniku → Zakończ).',
+        'win_main_done': '\nGotowe. „Claude PL” w menu Start uruchamia Claude z polskim dodatkiem na tym samym '
+                         'profilu co oficjalna aplikacja (jedno logowanie, te same czaty). Po aktualizacji '
+                         'Claude sam przebuduje kopię. Zamknij najpierw oficjalnego Claude (ikona w zasobniku → '
+                         'Zakończ): naraz może działać tylko jeden z nich.',
+        'no_exe_hash': 'w claude.exe nie znaleziono sumy kontrolnej app.asar; ta wersja Claude nie jest obsługiwana.',
     },
 }
-LANG = 'pl' if any(os.environ.get(v, '').lower().startswith('pl') for v in ('LC_ALL', 'LC_MESSAGES', 'LANG')) else 'en'
+def system_language():
+    if any(os.environ.get(v, '').lower().startswith('pl') for v in ('LC_ALL', 'LC_MESSAGES', 'LANG')):
+        return 'pl'
+    if sys.platform == 'win32':
+        import locale
+        if (locale.getlocale()[0] or '').lower().startswith(('pl', 'polish')):
+            return 'pl'
+    return 'en'
+
+
+LANG = system_language()
 
 
 def t(key, **values):
@@ -137,10 +166,45 @@ def fail(message):
     sys.exit(1)
 
 
+def powershell(script, env=None):
+    """Run a PowerShell script on Windows and return its output (empty on failure)."""
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+                                capture_output=True, text=True, env=env, timeout=120,
+                                creationflags=0x08000000)  # CREATE_NO_WINDOW
+        return result.stdout.strip() if result.returncode == 0 else ''
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def appx_package():
+    """InstallLocation and PackageFamilyName of the Microsoft Store Claude, or (None, None)."""
+    out = powershell(f"$p = Get-AppxPackage -Name {APPX_NAME} | Sort-Object Version -Descending | "
+                     "Select-Object -First 1; if ($p) { $p.InstallLocation; $p.PackageFamilyName }")
+    lines = out.splitlines()
+    return (lines[0].strip(), lines[1].strip()) if len(lines) >= 2 else (None, None)
+
+
+def source_candidates():
+    if not WINDOWS:
+        return SOURCE_CANDIDATES
+    location, _ = appx_package()
+    candidates = [os.path.join(location, 'app')] if location else []
+    squirrel = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'AnthropicClaude')
+    if os.path.isdir(squirrel):
+        candidates += sorted((os.path.join(squirrel, d) for d in os.listdir(squirrel) if d.startswith('app-')),
+                             reverse=True)
+    return candidates
+
+
+def app_executable():
+    return 'claude.exe' if WINDOWS else 'claude-desktop'
+
+
 def find_source(explicit):
-    for path in ([explicit] if explicit else SOURCE_CANDIDATES):
+    for path in ([explicit] if explicit else source_candidates()):
         if path and os.path.isfile(os.path.join(path, 'resources', 'app.asar')) and \
-                os.path.isfile(os.path.join(path, 'claude-desktop')):
+                os.path.isfile(os.path.join(path, app_executable())):
             return os.path.realpath(path)
     if explicit:
         fail(t('bad_source', path=explicit))
@@ -244,9 +308,112 @@ def copy_app(source, target):
 
 
 def source_stamp(source):
-    """Size and mtime of the official app.asar, as `stat -c '%s %Y'` prints them."""
+    """Size and mtime of the official app.asar, as `stat -c '%s %Y'` prints them.
+
+    On Windows the folder is part of the stamp too: a Store update installs
+    Claude into a new versioned folder.
+    """
     st = os.stat(os.path.join(source, 'resources', 'app.asar'))
-    return f'{st.st_size} {int(st.st_mtime)}'
+    stamp = f'{st.st_size} {int(st.st_mtime)}'
+    return f'{source}|{stamp}' if WINDOWS else stamp
+
+
+def asar_header_hash(path):
+    """SHA-256 of the asar header JSON, as Electron's embedded asar integrity check computes it."""
+    with open(path, 'rb') as f:
+        head = f.read(16)
+        json_size = struct.unpack('<I', head[12:16])[0]
+        return hashlib.sha256(f.read(json_size)).hexdigest()
+
+
+def update_exe_integrity(exe, old, new):
+    """Windows: claude.exe embeds the app.asar header hash (EnableEmbeddedAsarIntegrityValidation).
+
+    The copy's exe gets the hash of the patched header, in place: both are 64 hex digits.
+    """
+    with open(exe, 'rb') as f:
+        data = f.read()
+    if data.count(old.encode('ascii')) != 1:
+        fail(t('no_exe_hash'))
+    temporary = exe + '.claude-pl.tmp'
+    with open(temporary, 'wb') as f:
+        f.write(data.replace(old.encode('ascii'), new.encode('ascii')))
+    os.replace(temporary, exe)
+
+
+def start_menu_shortcut():
+    return os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs',
+                        SHORTCUT_NAME)
+
+
+def write_shortcut(path, target, arguments, icon, description):
+    env = dict(os.environ, CPL_LNK=path, CPL_TARGET=target, CPL_ARGS=arguments, CPL_ICON=icon,
+               CPL_DESC=description, CPL_DIR=os.path.dirname(target))
+    powershell('$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:CPL_LNK); '
+               '$s.TargetPath = $env:CPL_TARGET; $s.Arguments = $env:CPL_ARGS; '
+               '$s.IconLocation = $env:CPL_ICON + ",0"; $s.Description = $env:CPL_DESC; '
+               '$s.WorkingDirectory = $env:CPL_DIR; $s.Save(); "ok"', env=env)
+
+
+def windows_main_profile():
+    """The official Claude's data folder: the Store app keeps it in %LOCALAPPDATA%\\Claude-Data."""
+    _, family = appx_package()
+    if family:
+        folder = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Claude-Data', family.lower())
+        if os.path.isdir(folder):
+            return folder
+    return os.path.join(os.environ.get('APPDATA', ''), 'Claude')
+
+
+def windows_official_launch(source):
+    """How to start the official Claude: through its package when it is a Store app."""
+    _, family = appx_package()
+    if family and 'WindowsApps' in source:
+        return f'shell:AppsFolder\\{family}!Claude'
+    return os.path.join(source, 'claude.exe')
+
+
+WINDOWS_LAUNCHER = r'''# claude-pl-main-wrapper
+# Starts Claude with the Polish add-on (install.py --main on Windows).
+# After a Claude update the translated copy is rebuilt first; if anything
+# fails, the official Claude starts instead. Remove: install.py --uninstall
+import importlib.util, json, msvcrt, os, subprocess, sys
+BASE = os.path.dirname(os.path.abspath(__file__))
+INSTALLER = os.path.join(BASE, 'installer.py')
+NO_WINDOW, DETACHED = 0x08000000, 0x00000008
+args = sys.argv[1:]
+try:
+    with open(os.path.join(BASE, '.update.lock'), 'a+') as lock:
+        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        with open(os.path.join(BASE, 'update.log'), 'w', encoding='utf8') as log:
+            subprocess.run([sys.executable, INSTALLER, '--main', '--if-changed', '--base', BASE],
+                           stdout=log, stderr=log, creationflags=NO_WINDOW, timeout=900,
+                           env=dict(os.environ, PYTHONUTF8='1'))
+except Exception:
+    pass
+info = {}
+try:
+    with open(os.path.join(BASE, 'installation.json'), encoding='utf8') as f:
+        info = json.load(f)
+    spec = importlib.util.spec_from_file_location('claude_pl_installer', INSTALLER)
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    current = installer.source_stamp(installer.find_source(None))
+    with open(os.path.join(BASE, 'source-stamp'), encoding='utf8') as f:
+        saved = f.read().strip()
+    exe = os.path.join(info['copy'], 'claude.exe')
+    if current == saved and os.path.isfile(exe):
+        subprocess.Popen([exe, '--user-data-dir=' + info['profile']] + args, creationflags=DETACHED)
+        sys.exit(0)
+except BaseException as error:
+    if isinstance(error, SystemExit) and error.code == 0:
+        raise
+official = info.get('official')
+if official and official.startswith('shell:'):
+    os.startfile(official)
+elif official:
+    subprocess.Popen([official] + args, creationflags=DETACHED)
+'''
 
 
 def standalone_installer():
@@ -286,7 +453,7 @@ def install(args):
     source = find_source(args.source)
     base = os.path.abspath(os.path.expanduser(args.base))
     stamp_file = os.path.join(base, 'source-stamp')
-    launcher = os.path.join(base, 'claude-pl')
+    launcher = os.path.join(base, 'claude-pl.pyw' if WINDOWS else 'claude-pl')
     if args.if_changed and os.path.isfile(launcher):
         try:
             with open(stamp_file, encoding='utf8') as f:
@@ -304,7 +471,11 @@ def install(args):
     os.makedirs(versions, exist_ok=True)
     copy_app(source, target)
     try:
-        main, changed = patch_asar(os.path.join(target, 'resources', 'app.asar'))
+        asar = os.path.join(target, 'resources', 'app.asar')
+        old_hash = asar_header_hash(asar)
+        main, changed = patch_asar(asar)
+        if WINDOWS and changed:
+            update_exe_integrity(os.path.join(target, 'claude.exe'), old_hash, asar_header_hash(asar))
         extension = os.path.join(target, 'resources', 'claude-pl-extension')
         os.makedirs(extension, exist_ok=True)
         for name in EXTENSION_FILES:
@@ -314,6 +485,9 @@ def install(args):
         shutil.rmtree(target, ignore_errors=True)
         raise
     print(t('hooked', main=main))
+    if WINDOWS:
+        finish_windows(args, base, source, version, target, stamp, launcher, stamp_file, versions)
+        return
 
     # --main uses Claude's own profile (~/.config/Claude); otherwise a separate one.
     profile = None if args.main else os.path.join(base, 'profile')
@@ -385,12 +559,7 @@ def install(args):
             subprocess.run(['update-desktop-database', applications], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, check=False)
 
-    # Keep only the newest copies (and never the one just made).
-    copies = sorted((d for d in os.listdir(versions) if os.path.isdir(os.path.join(versions, d))),
-                    key=lambda d: os.path.getmtime(os.path.join(versions, d)), reverse=True)
-    for old in copies[KEEP_VERSIONS:]:
-        if os.path.join(versions, old) != target:
-            shutil.rmtree(os.path.join(versions, old), ignore_errors=True)
+    remove_old_copies(versions, target)
 
     if args.main:
         print(t('main_done'))
@@ -402,15 +571,63 @@ def install(args):
     print(t('language'))
 
 
+def finish_windows(args, base, source, version, target, stamp, launcher, stamp_file, versions):
+    profile = windows_main_profile() if args.main else os.path.join(base, 'profile')
+    preferences = os.path.join(base, 'preferences.json')
+    if not os.path.exists(preferences):
+        write_file(preferences, json.dumps({'mode': 'pl'}) + '\n')
+    write_file(os.path.join(base, 'installation.json'), json.dumps({
+        'source': source, 'source_version': version, 'copy': target, 'profile': profile,
+        'official': windows_official_launch(source), 'addon_version': ADDON_VERSION,
+        'installed': stamp, 'main': bool(args.main), 'format': 2}, indent=2) + '\n')
+    write_file(stamp_file, source_stamp(source) + '\n')
+    exe = os.path.join(target, 'claude.exe')
+    shortcut = start_menu_shortcut()
+    if args.main:
+        write_file(os.path.join(base, 'installer.py'), standalone_installer())
+        write_file(launcher, WINDOWS_LAUNCHER)
+        pythonw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+        if not os.path.isfile(pythonw):
+            pythonw = sys.executable
+        if not args.no_desktop:
+            write_shortcut(shortcut, pythonw, f'"{launcher}"', exe, MESSAGES[LANG]['comment'])
+    else:
+        if os.path.exists(launcher):
+            os.remove(launcher)
+        os.makedirs(profile, exist_ok=True)
+        if not args.no_desktop:
+            write_shortcut(shortcut, exe, f'"--user-data-dir={profile}"', exe, MESSAGES[LANG]['comment'])
+    remove_old_copies(versions, target)
+    if args.main:
+        print(t('win_main_done'))
+    else:
+        print(t('win_done'))
+        print(t('win_quit_first'))
+    print(t('language'))
+
+
+def remove_old_copies(versions, target):
+    """Keep only the newest copies (and never the one just made)."""
+    copies = sorted((d for d in os.listdir(versions) if os.path.isdir(os.path.join(versions, d))),
+                    key=lambda d: os.path.getmtime(os.path.join(versions, d)), reverse=True)
+    for old in copies[KEEP_VERSIONS:]:
+        if os.path.join(versions, old) != target:
+            shutil.rmtree(os.path.join(versions, old), ignore_errors=True)
+
+
 def uninstall(args):
     base = os.path.abspath(os.path.expanduser(args.base))
+    if WINDOWS:
+        if os.path.exists(start_menu_shortcut()):
+            os.remove(start_menu_shortcut())
     desktop = os.path.expanduser('~/.local/share/applications/claude-pl.desktop')
     if os.path.exists(desktop):
         os.remove(desktop)
     if our_wrapper(os.path.expanduser(WRAPPER)):
         os.remove(os.path.expanduser(WRAPPER))
     shutil.rmtree(os.path.join(base, 'versions'), ignore_errors=True)
-    for name in ['claude-pl', 'installation.json', 'installer.py', 'source-stamp', 'update.log']:
+    for name in ['claude-pl', 'claude-pl.pyw', 'installation.json', 'installer.py', 'source-stamp',
+                 'update.log', '.update.lock']:
         if os.path.exists(os.path.join(base, name)):
             os.remove(os.path.join(base, name))
     if args.purge:
@@ -429,7 +646,8 @@ def main():
             LANG = requested
     parser = argparse.ArgumentParser(description=t('help'))
     parser.add_argument('--source', help=t('h_source'))
-    parser.add_argument('--base', default='~/.local/share/claude-pl', help=t('h_base'))
+    default_base = os.path.join(os.environ.get('LOCALAPPDATA', '~'), 'claude-pl') if WINDOWS         else '~/.local/share/claude-pl'
+    parser.add_argument('--base', default=default_base, help=t('h_base'))
     parser.add_argument('--no-desktop', action='store_true', help=t('h_no_desktop'))
     parser.add_argument('--uninstall', action='store_true', help=t('h_uninstall'))
     parser.add_argument('--purge', action='store_true', help=t('h_purge'))
@@ -437,9 +655,9 @@ def main():
     parser.add_argument('--main', action='store_true', help=t('h_main'))
     parser.add_argument('--if-changed', action='store_true', help=t('h_if_changed'))
     args = parser.parse_args()
-    if sys.platform != 'linux':
+    if sys.platform not in ('linux', 'win32'):
         fail(t('linux_only'))
-    if os.geteuid() == 0:
+    if not WINDOWS and os.geteuid() == 0:
         fail(t('no_root'))
     uninstall(args) if args.uninstall else install(args)
 
