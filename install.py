@@ -26,7 +26,7 @@ import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.2.0'
+ADDON_VERSION = '1.3.0'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
