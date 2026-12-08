@@ -26,7 +26,7 @@ import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.3.0'
+ADDON_VERSION = '1.4.0'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
@@ -377,43 +377,54 @@ WINDOWS_LAUNCHER = r'''# claude-pl-main-wrapper
 # Starts Claude with the Polish add-on (install.py --main on Windows).
 # After a Claude update the translated copy is rebuilt first; if anything
 # fails, the official Claude starts instead. Remove: install.py --uninstall
-import importlib.util, json, msvcrt, os, subprocess, sys
+import importlib.util, os, sys
 BASE = os.path.dirname(os.path.abspath(__file__))
-INSTALLER = os.path.join(BASE, 'installer.py')
-NO_WINDOW, DETACHED = 0x08000000, 0x00000008
-args = sys.argv[1:]
-try:
-    with open(os.path.join(BASE, '.update.lock'), 'a+') as lock:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        with open(os.path.join(BASE, 'update.log'), 'w', encoding='utf8') as log:
-            subprocess.run([sys.executable, INSTALLER, '--main', '--if-changed', '--base', BASE],
-                           stdout=log, stderr=log, creationflags=NO_WINDOW, timeout=900,
-                           env=dict(os.environ, PYTHONUTF8='1'))
-except Exception:
-    pass
-info = {}
-try:
-    with open(os.path.join(BASE, 'installation.json'), encoding='utf8') as f:
-        info = json.load(f)
-    spec = importlib.util.spec_from_file_location('claude_pl_installer', INSTALLER)
-    installer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(installer)
-    current = installer.source_stamp(installer.find_source(None))
-    with open(os.path.join(BASE, 'source-stamp'), encoding='utf8') as f:
-        saved = f.read().strip()
-    exe = os.path.join(info['copy'], 'claude.exe')
-    if current == saved and os.path.isfile(exe):
-        subprocess.Popen([exe, '--user-data-dir=' + info['profile']] + args, creationflags=DETACHED)
-        sys.exit(0)
-except BaseException as error:
-    if isinstance(error, SystemExit) and error.code == 0:
-        raise
-official = info.get('official')
-if official and official.startswith('shell:'):
-    os.startfile(official)
-elif official:
-    subprocess.Popen([official] + args, creationflags=DETACHED)
+spec = importlib.util.spec_from_file_location('claude_pl_installer', os.path.join(BASE, 'installer.py'))
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+installer.windows_launch(BASE, sys.argv[1:])
 '''
+LAUNCHER_EXE = 'Claude PL.exe'
+
+
+def frozen():
+    """True when running as the Windows setup program (PyInstaller), not as a .py script."""
+    return bool(getattr(sys, 'frozen', False))
+
+
+def windows_launch(base, extra):
+    """--main on Windows: rebuild the copy if Claude changed, then start it (or the official app)."""
+    import contextlib
+    import msvcrt
+    base = os.path.abspath(base)
+    detached = 0x00000008  # DETACHED_PROCESS
+    try:
+        with open(os.path.join(base, '.update.lock'), 'a+') as lock:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            with open(os.path.join(base, 'update.log'), 'w', encoding='utf8') as log,                     contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                try:
+                    main(['--main', '--if-changed', '--base', base])
+                except SystemExit:
+                    pass
+    except Exception:
+        pass
+    info = {}
+    try:
+        with open(os.path.join(base, 'installation.json'), encoding='utf8') as f:
+            info = json.load(f)
+        with open(os.path.join(base, 'source-stamp'), encoding='utf8') as f:
+            saved = f.read().strip()
+        exe = os.path.join(info['copy'], 'claude.exe')
+        if source_stamp(find_source(None)) == saved and os.path.isfile(exe):
+            subprocess.Popen([exe, '--user-data-dir=' + info['profile']] + list(extra), creationflags=detached)
+            return
+    except (Exception, SystemExit):
+        pass
+    official = info.get('official')
+    if official and official.startswith('shell:'):
+        os.startfile(official)
+    elif official:
+        subprocess.Popen([official] + list(extra), creationflags=detached)
 
 
 def standalone_installer():
@@ -454,7 +465,8 @@ def install(args):
     base = os.path.abspath(os.path.expanduser(args.base))
     stamp_file = os.path.join(base, 'source-stamp')
     launcher = os.path.join(base, 'claude-pl.pyw' if WINDOWS else 'claude-pl')
-    if args.if_changed and os.path.isfile(launcher):
+    installed = os.path.join(base, 'installation.json') if WINDOWS else launcher
+    if args.if_changed and os.path.isfile(installed):
         try:
             with open(stamp_file, encoding='utf8') as f:
                 if f.read().strip() == source_stamp(source):
@@ -583,7 +595,18 @@ def finish_windows(args, base, source, version, target, stamp, launcher, stamp_f
     write_file(stamp_file, source_stamp(source) + '\n')
     exe = os.path.join(target, 'claude.exe')
     shortcut = start_menu_shortcut()
-    if args.main:
+    launcher_exe = os.path.join(base, LAUNCHER_EXE)
+    if args.main and frozen():
+        # The setup program doubles as the launcher: no Python needed.
+        if os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(launcher_exe):
+            shutil.copy2(sys.executable, launcher_exe + '.tmp')
+            os.replace(launcher_exe + '.tmp', launcher_exe)
+        for stale in (launcher, os.path.join(base, 'installer.py')):
+            if os.path.exists(stale):
+                os.remove(stale)
+        if not args.no_desktop:
+            write_shortcut(shortcut, launcher_exe, '--launch', exe, MESSAGES[LANG]['comment'])
+    elif args.main:
         write_file(os.path.join(base, 'installer.py'), standalone_installer())
         write_file(launcher, WINDOWS_LAUNCHER)
         pythonw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
@@ -627,7 +650,7 @@ def uninstall(args):
         os.remove(os.path.expanduser(WRAPPER))
     shutil.rmtree(os.path.join(base, 'versions'), ignore_errors=True)
     for name in ['claude-pl', 'claude-pl.pyw', 'installation.json', 'installer.py', 'source-stamp',
-                 'update.log', '.update.lock']:
+                 'update.log', '.update.lock', LAUNCHER_EXE]:
         if os.path.exists(os.path.join(base, name)):
             os.remove(os.path.join(base, name))
     if args.purge:
@@ -638,10 +661,11 @@ def uninstall(args):
         print(t('purge_hint'))
 
 
-def main():
+def main(argv=None):
     global LANG
-    if '--lang' in sys.argv[1:-1]:
-        requested = sys.argv[sys.argv.index('--lang') + 1]
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if '--lang' in argv[:-1]:
+        requested = argv[argv.index('--lang') + 1]
         if requested in MESSAGES:
             LANG = requested
     parser = argparse.ArgumentParser(description=t('help'))
@@ -654,7 +678,7 @@ def main():
     parser.add_argument('--lang', choices=sorted(MESSAGES), help=t('h_lang'))
     parser.add_argument('--main', action='store_true', help=t('h_main'))
     parser.add_argument('--if-changed', action='store_true', help=t('h_if_changed'))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if sys.platform not in ('linux', 'win32'):
         fail(t('linux_only'))
     if not WINDOWS and os.geteuid() == 0:

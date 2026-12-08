@@ -49,18 +49,16 @@ Instalator mówi po polsku, gdy system jest po polsku. Język wybierzesz też r�
 
 ### Windows
 
-Wymagania: Windows 10 lub 11, oficjalna aplikacja Claude (z Microsoft Store albo z claude.com) i [Python 3](https://www.python.org/downloads/windows/).
+Wymagania: Windows 10 lub 11 i oficjalna aplikacja Claude (z Microsoft Store albo z claude.com).
 
-1. Pobierz plik **`claude-pl-install.py`** z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest).
-2. Uruchom go w PowerShellu (uprawnienia administratora nie są potrzebne):
+1. Pobierz **`claude-pl-setup.exe`** z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) i uruchom go. Plik nie jest podpisany, więc Windows SmartScreen może ostrzec: kliknij **Więcej informacji → Uruchom mimo to**. Uprawnienia administratora nie są potrzebne.
+2. Wybierz tryb (zalecany: **ten sam profil co Claude**) i kliknij **Zainstaluj**. Instalator kopiuje Claude (około 800 MB), to trwa chwilę.
+3. Kliknij **Uruchom Claude PL**. Jeśli działa oficjalny Claude, instalator zaproponuje, że go zamknie: na tym samym profilu może działać tylko jeden z nich. Później uruchamiaj **Claude PL** z menu Start.
+4. Interfejs od razu jest po polsku. Przełączysz go w **Ustawienia → Język** (kafelek **Polski**).
 
-   ```powershell
-   python claude-pl-install.py
-   ```
+Aby zaktualizować lub usunąć Claude PL, uruchom ponownie `claude-pl-setup.exe`.
 
-3. Uruchom **Claude PL** z menu Start, zaloguj się i wybierz w **Ustawienia → Język** kafelek **Polski**.
-
-Instalacja z repozytorium działa tak samo:
+Mając Pythona 3, możesz też użyć skryptu: z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) (`python claude-pl-install.py`) albo z repozytorium:
 
 ```powershell
 git clone https://github.com/DamJanJot/claude-pl.git
@@ -111,6 +109,8 @@ src/loader.cjs             ładowanie dodatku w procesie głównym aplikacji
 src/native-labels.json     tłumaczenia menu systemowego
 install.py                 instalator
 build.py                   buduje extension/ oraz dist/claude-pl-install.py
+windows/setup_gui.py       instalator dla Windows (okno, launcher w menu Start)
+windows/build_exe.py       buduje dist/claude-pl-setup.exe (wymaga PyInstallera)
 ```
 
 Po zmianach w `src/` uruchom `python3 build.py`, a potem `python3 install.py`.
