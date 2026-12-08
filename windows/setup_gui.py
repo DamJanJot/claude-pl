@@ -152,7 +152,11 @@ def gui():
 
     def do_launch():
         current = installed_info()
-        if current and source:
+        if not current:
+            messagebox.showerror('Claude PL', 'Claude PL nie jest zainstalowany.')
+            return
+        if current.get('main') and source:
+            # Only the shared profile needs the official app closed.
             running = official_processes(source)
             if running:
                 if not messagebox.askyesno('Claude PL', (
@@ -163,12 +167,13 @@ def gui():
                 for pid in running:
                     subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True,
                                    creationflags=0x08000000)
-        shortcut = installer.start_menu_shortcut()
-        if os.path.exists(shortcut):
-            os.startfile(shortcut)
-            output.put('Uruchamianie Claude PL...\n')
+        output.put('Uruchamianie Claude PL...\n')
+        if current.get('main'):
+            # What the Start menu shortcut does, with a clean environment for Claude.
+            threading.Thread(target=installer.windows_launch, args=(default_base(), []), daemon=True).start()
         else:
-            messagebox.showerror('Claude PL', 'Nie ma skrótu „Claude PL” w menu Start. Zainstaluj ponownie.')
+            subprocess.Popen([os.path.join(current['copy'], 'claude.exe'), '--user-data-dir=' + current['profile']],
+                             creationflags=0x00000008, env=installer.child_environment())
 
     def do_uninstall():
         if not messagebox.askyesno('Claude PL', (
@@ -186,6 +191,17 @@ def gui():
 
 def main():
     args = sys.argv[1:]
+    if installer.packaged() and not os.environ.get(installer.OUTSIDE_ENV):
+        # Started from inside a Store app (e.g. by Claude itself): Windows would redirect
+        # AppData into that app's storage. Start again outside it, without waiting.
+        import tempfile
+        log = os.path.join(tempfile.gettempdir(), 'claude-pl-setup-error.log')
+        with open(log, 'w', encoding='utf8') as sys.stdout:
+            sys.stderr = sys.stdout
+            print(f'argv: {sys.argv}; inside a Store app container, starting again outside it')
+            installer.run_outside_package(args, wait=False)
+            print('started outside')
+        return
     if args[:1] == ['--launch']:
         installer.windows_launch(os.path.dirname(os.path.abspath(sys.executable)), args[1:])
     elif args:
@@ -194,5 +210,31 @@ def main():
         gui()
 
 
+def report_crash():
+    """The setup program has no console: keep the error in %TEMP%\\claude-pl-setup-error.log."""
+    import tempfile
+    import traceback
+    path = os.path.join(tempfile.gettempdir(), 'claude-pl-setup-error.log')
+    try:
+        with open(path, 'w', encoding='utf8') as f:
+            f.write(f'argv: {sys.argv}\n')
+            traceback.print_exc(file=f)
+    except OSError:
+        pass
+    return path
+
+
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        path = report_crash()
+        if not sys.argv[1:]:
+            try:
+                from tkinter import messagebox
+                messagebox.showerror('Claude PL', f'Instalator napotkał błąd. Szczegóły: {path}')
+            except Exception:
+                pass
+        sys.exit(1)

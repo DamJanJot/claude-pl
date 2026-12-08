@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1 — 2026-12-08
+
+Windows fixes:
+
+- Started from inside a Store app (for example when Claude itself runs the installer), Windows redirected AppData into that app's private storage, so Claude PL was installed where nothing else could see it. The installer now detects this and runs again outside the app.
+- Updating no longer breaks a running Claude PL. Windows cannot delete files in use, so removing an old copy that was still running deleted all its other files. A copy in use is now kept and removed on a later update.
+- The Start menu launcher passed PyInstaller's temporary variables (`TCL_LIBRARY`, `TK_LIBRARY`, `_PYI_*`) on to Claude PL, and from there to every terminal in it, which broke tkinter. Claude now starts with a clean environment.
+- The setup program writes errors to `%TEMP%\claude-pl-setup-error.log` instead of closing silently, and only offers to quit the official Claude when Claude PL shares its profile.
+
 ## 1.4.0 — 2026-12-08
 
 - Windows setup program, `claude-pl-setup.exe`: no Python needed. A window installs, updates or removes Claude PL, lets you pick the mode (the official app's profile, recommended, or a separate app) and starts Claude PL, offering to quit the official Claude first. With the shared profile it also serves as the Start menu launcher: it rebuilds the copy after a Claude update and falls back to the official app if that fails.
