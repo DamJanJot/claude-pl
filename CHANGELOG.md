@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 — 2026-12-08
+
+- Windows setup program, `claude-pl-setup.exe`: no Python needed. A window installs, updates or removes Claude PL, lets you pick the mode (the official app's profile, recommended, or a separate app) and starts Claude PL, offering to quit the official Claude first. With the shared profile it also serves as the Start menu launcher: it rebuilds the copy after a Claude update and falls back to the official app if that fails.
+- Fix: on Windows, `--if-changed` rebuilt the copy on every start when the launcher was not the `.pyw` script.
+- `windows/build_exe.py` builds the setup program (PyInstaller).
+
 ## 1.3.0 — 2026-12-08
 
 - Windows support. The installer finds Claude from the Microsoft Store (or the per-user install), copies it to `%LOCALAPPDATA%\claude-pl` and adds a "Claude PL" shortcut to the Start menu. The copy's `claude.exe` gets the checksum of the patched `app.asar`, so Electron's integrity check keeps working; the official app is not changed.
