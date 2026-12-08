@@ -7,13 +7,13 @@
 [![Najnowsze wydanie](https://img.shields.io/github/v/release/DamJanJot/claude-pl)](https://github.com/DamJanJot/claude-pl/releases/latest)
 [![Licencja: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Nieoficjalne polskie tłumaczenie aplikacji **Claude Desktop** na Linuksa, razem z trybem Code i Ustawieniami.
+Nieoficjalne polskie tłumaczenie aplikacji **Claude Desktop** na Linuksa i Windows, razem z trybem Code i Ustawieniami.
 
 > **To nie jest produkt Anthropic.** Projekt nie jest powiązany z Anthropic ani przez nią wspierany. Repozytorium nie zawiera żadnych plików aplikacji Claude. Instalator działa na Twojej własnej, oficjalnej instalacji Claude Desktop.
 
 ## Jak to działa
 
-Instalator tworzy **osobną kopię** zainstalowanej aplikacji Claude Desktop w `~/.local/share/claude-pl` i dodaje do menu aplikacji skrót **Claude PL**. Oryginalny Claude zostaje nietknięty i działa jak wcześniej.
+Instalator tworzy **osobną kopię** zainstalowanej aplikacji Claude Desktop w `~/.local/share/claude-pl` (na Windows: `%LOCALAPPDATA%\claude-pl`) i dodaje do menu aplikacji (na Windows: do menu Start) skrót **Claude PL**. Oryginalny Claude zostaje nietknięty i działa jak wcześniej.
 
 W kopii działa niewielki dodatek, który podmienia angielskie teksty interfejsu na polskie, bezpośrednio na ekranie:
 
@@ -24,6 +24,8 @@ W kopii działa niewielki dodatek, który podmienia angielskie teksty interfejsu
 Treści nie są tłumaczone ani czytane. Dodatek nie dotyka Twoich wiadomości, odpowiedzi Claude, kodu, terminala, pól tekstowych ani nazw sesji. Działa wyłącznie lokalnie i niczego nie wysyła.
 
 ## Instalacja
+
+### Linux
 
 Wymagania: Linux, oficjalna aplikacja Claude Desktop (np. pakiet `claude-desktop`) i Python 3.
 
@@ -45,7 +47,31 @@ python3 claude-pl/install.py
 
 Instalator mówi po polsku, gdy system jest po polsku. Język wybierzesz też ręcznie: `--lang pl` lub `--lang en`.
 
-### Jedna aplikacja zamiast dwóch (`--main`)
+### Windows
+
+Wymagania: Windows 10 lub 11, oficjalna aplikacja Claude (z Microsoft Store albo z claude.com) i [Python 3](https://www.python.org/downloads/windows/).
+
+1. Pobierz plik **`claude-pl-install.py`** z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest).
+2. Uruchom go w PowerShellu (uprawnienia administratora nie są potrzebne):
+
+   ```powershell
+   python claude-pl-install.py
+   ```
+
+3. Uruchom **Claude PL** z menu Start, zaloguj się i wybierz w **Ustawienia → Język** kafelek **Polski**.
+
+Instalacja z repozytorium działa tak samo:
+
+```powershell
+git clone https://github.com/DamJanJot/claude-pl.git
+python claude-pl\install.py
+```
+
+Kopia trafia do `%LOCALAPPDATA%\claude-pl` i zajmuje około 800 MB. Claude na Windows sprawdza `app.asar` z sumą kontrolną zapisaną w `claude.exe`, więc instalator aktualizuje tę sumę w `claude.exe` kopii. Oficjalna aplikacja się nie zmienia.
+
+**`--main` na Windows** (`python install.py --main`): „Claude PL” w menu Start korzysta wtedy z tego samego profilu co oficjalna aplikacja (`%LOCALAPPDATA%\Claude-Data`): jedno logowanie, te same rozmowy i sesje. Po aktualizacji Claude sam przebudowuje kopię, a gdy coś się nie uda, startuje oficjalny Claude. Inaczej niż na Linuksie zwykły kafelek **Claude** i linki `claude://` nadal otwierają oficjalną aplikację; polską wersję uruchamiasz skrótem „Claude PL”. Najpierw zamknij oficjalnego Claude (ikona w zasobniku → Zakończ): naraz może działać tylko jeden z nich.
+
+### Jedna aplikacja zamiast dwóch (`--main`, Linux)
 
 ```bash
 python3 install.py --main
@@ -67,6 +93,8 @@ W **Ustawienia → Język** kafelek **Polski** włącza tłumaczenie, a wybór i
 python3 claude-pl-install.py --uninstall          # profil (logowanie) zostaje
 python3 claude-pl-install.py --uninstall --purge  # usuwa wszystko
 ```
+
+Na Windows uruchom to samo z `python` zamiast `python3`. Usuwa to też skrót z menu Start.
 
 ## Znalazłeś tekst po angielsku?
 
