@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — 2026-12-08
+
+- Windows support. The installer finds Claude from the Microsoft Store (or the per-user install), copies it to `%LOCALAPPDATA%\claude-pl` and adds a "Claude PL" shortcut to the Start menu. The copy's `claude.exe` gets the checksum of the patched `app.asar`, so Electron's integrity check keeps working; the official app is not changed.
+- `--main` on Windows: "Claude PL" uses the official app's profile (same sign-in, chats and sessions), rebuilds the copy after a Claude update and falls back to the official app if that fails. The Store "Claude" tile and `claude://` links still start the official app.
+- The installer speaks Polish when the Windows locale is Polish.
+- README: Windows installation.
+
 ## 1.2.0 — 2026-11-30
 
 - `install.py --main`: one app instead of two. The regular "Claude" menu entry and `claude://` links start Claude with the Polish add-on, on the official app's profile (same sign-in, chats and sessions). A `~/.local/bin/claude-desktop` script rebuilds the translated copy on the first start after a Claude update and falls back to the official app if that fails. `--uninstall` removes it.
