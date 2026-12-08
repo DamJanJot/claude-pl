@@ -1,6 +1,6 @@
 pkgbase = claude-pl
 	pkgdesc = Unofficial Polish translation of the Claude Desktop app (including the Code tab and Settings)
-	pkgver = 1.2.0
+	pkgver = 1.3.0
 	pkgrel = 1
 	url = https://github.com/DamJanJot/claude-pl
 	install = claude-pl.install
@@ -8,7 +8,7 @@ pkgbase = claude-pl
 	license = MIT
 	depends = claude-desktop
 	depends = python
-	source = claude-pl-1.2.0.tar.gz::https://github.com/DamJanJot/claude-pl/archive/refs/tags/v1.2.0.tar.gz
-	sha256sums = f95d555f93cfdc5418d07196a81fee920fe785af82aab0fa85b9eabb20dad232
+	source = claude-pl-1.3.0.tar.gz::https://github.com/DamJanJot/claude-pl/archive/refs/tags/v1.3.0.tar.gz
+	sha256sums = 1285c20d20d3d92ca7e1c83d89877d87be070ea23558c0890447556d3c3213c1
 
 pkgname = claude-pl
