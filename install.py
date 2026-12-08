@@ -26,7 +26,7 @@ import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.4.0'
+ADDON_VERSION = '1.4.1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
@@ -89,6 +89,11 @@ MESSAGES = {
                          'by itself after a Claude update. Quit the official Claude first (tray icon → Quit): '
                          'only one of them can run at a time.',
         'no_exe_hash': 'the app.asar checksum was not found in claude.exe; this Claude version is not supported.',
+        'in_use': 'Claude PL is running, so its copy was left in {path}. Quit it and run the uninstall again.',
+        'outside': 'The installer was started from inside a Store app (for example from Claude), where Windows '
+                   'redirects AppData. Running it again outside that app...',
+        'still_packaged': 'the installer could not leave the container of the Store app. Run claude-pl-setup.exe '
+                          'yourself, from File Explorer.',
     },
     'pl': {
         'error': 'Błąd: ',
@@ -132,6 +137,11 @@ MESSAGES = {
                          'Claude sam przebuduje kopię. Zamknij najpierw oficjalnego Claude (ikona w zasobniku → '
                          'Zakończ): naraz może działać tylko jeden z nich.',
         'no_exe_hash': 'w claude.exe nie znaleziono sumy kontrolnej app.asar; ta wersja Claude nie jest obsługiwana.',
+        'in_use': 'Claude PL działa, więc jego kopia została w {path}. Zamknij go i uruchom odinstalowanie ponownie.',
+        'outside': 'Instalator uruchomiono z wnętrza aplikacji ze Sklepu (np. z Claude), gdzie Windows przekierowuje '
+                   'AppData. Uruchamiam go ponownie poza tą aplikacją...',
+        'still_packaged': 'instalator nie mógł wyjść z kontenera aplikacji ze Sklepu. Uruchom claude-pl-setup.exe '
+                          'samodzielnie, z Eksploratora plików.',
     },
 }
 def system_language():
@@ -392,6 +402,103 @@ def frozen():
     return bool(getattr(sys, 'frozen', False))
 
 
+OUTSIDE_ENV = 'CLAUDE_PL_OUTSIDE_PACKAGE'
+
+
+def packaged():
+    """True inside an MSIX package's container, e.g. when started from the Store Claude app.
+
+    There Windows redirects writes under AppData to the package's own storage, so a copy
+    installed from inside would be invisible to the Start menu and everything else.
+    """
+    if not WINDOWS:
+        return False
+    import ctypes
+    length = ctypes.c_uint32(0)
+    try:
+        result = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+    except (AttributeError, OSError):
+        return False
+    return result != 15700  # APPMODEL_ERROR_NO_PACKAGE
+
+
+def run_outside_package(argv, wait=True):
+    """Start this installer again outside the package (via WMI, whose processes have no package).
+
+    The program is copied to %TEMP%, which Windows does not redirect. With wait, the output
+    is shown here and the exit code returned.
+    """
+    import ctypes
+    import tempfile
+    folder = os.path.join(tempfile.gettempdir(), 'claude-pl-outside')
+    os.makedirs(folder, exist_ok=True)
+    if frozen():
+        program = os.path.join(folder, 'claude-pl-setup.exe')
+        if os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(program):
+            shutil.copy2(sys.executable, program)
+        command = [program] + list(argv)
+    else:
+        program = os.path.join(folder, 'claude-pl-install.py')
+        with open(program, 'w', encoding='utf8') as f:
+            f.write(standalone_installer())
+        command = [sys.executable, program] + list(argv)
+    log = os.path.join(folder, f'output-{os.getpid()}.log')
+    line = subprocess.list2cmdline(command)
+    shell = f'cmd.exe /d /s /c "set {OUTSIDE_ENV}=1&& set PYTHONUTF8=1&& {line} > "{log}" 2>&1"'
+    out = powershell('$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments '
+                     '@{ CommandLine = $env:CPL_CMD; CurrentDirectory = $env:CPL_DIR }; '
+                     '"$($r.ReturnValue) $($r.ProcessId)"',
+                     env=dict(os.environ, CPL_CMD=shell, CPL_DIR=folder))
+    parts = out.split()
+    if len(parts) != 2 or parts[0] != '0':
+        fail(t('still_packaged'))
+    if not wait:
+        return 0
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x00100000 | 0x1000, False, int(parts[1]))  # SYNCHRONIZE, QUERY_LIMITED
+    if not handle:
+        fail(t('still_packaged'))
+    try:
+        kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        code = ctypes.c_uint32(1)
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+    finally:
+        kernel32.CloseHandle(handle)
+    try:
+        with open(log, encoding='utf8', errors='replace') as f:
+            sys.stdout.write(f.read())
+        os.remove(log)
+    except OSError:
+        pass
+    return code.value
+
+
+def child_environment():
+    """This process's environment without what the PyInstaller setup program adds to it.
+
+    The bootloader sets _PYI_* and points TCL_LIBRARY/TK_LIBRARY into its temporary
+    folder, which is deleted on exit. Passed on to Claude, they would reach every
+    terminal and tool in it, break tkinter there and confuse other PyInstaller programs.
+    """
+    env = dict(os.environ)
+    bundle = os.path.normcase(getattr(sys, '_MEIPASS', '') or '')
+    for key in list(env):
+        if key.upper().startswith('_PYI_') or key.upper() == '_MEIPASS2':
+            del env[key]
+        elif key.upper() in ('TCL_LIBRARY', 'TK_LIBRARY') and (
+                (bundle and os.path.normcase(env[key]).startswith(bundle)) or not os.path.isdir(env[key])):
+            del env[key]
+    return env
+
+
+def start_official(official, extra=()):
+    if official and official.startswith('shell:'):
+        subprocess.Popen(['explorer.exe', official], env=child_environment())
+    elif official:
+        subprocess.Popen([official] + list(extra), creationflags=0x00000008, env=child_environment())
+
+
 def windows_launch(base, extra):
     """--main on Windows: rebuild the copy if Claude changed, then start it (or the official app)."""
     import contextlib
@@ -416,15 +523,12 @@ def windows_launch(base, extra):
             saved = f.read().strip()
         exe = os.path.join(info['copy'], 'claude.exe')
         if source_stamp(find_source(None)) == saved and os.path.isfile(exe):
-            subprocess.Popen([exe, '--user-data-dir=' + info['profile']] + list(extra), creationflags=detached)
+            subprocess.Popen([exe, '--user-data-dir=' + info['profile']] + list(extra), creationflags=detached,
+                             env=child_environment())
             return
     except (Exception, SystemExit):
         pass
-    official = info.get('official')
-    if official and official.startswith('shell:'):
-        os.startfile(official)
-    elif official:
-        subprocess.Popen([official] + list(extra), creationflags=detached)
+    start_official(info.get('official'), extra)
 
 
 def standalone_installer():
@@ -629,13 +733,38 @@ def finish_windows(args, base, source, version, target, stamp, launcher, stamp_f
     print(t('language'))
 
 
+def remove_copy(path):
+    """Delete a copy of the app, but on Windows never one that is running.
+
+    Windows cannot delete files in use, so rmtree would remove everything else and leave
+    the running Claude PL broken. Renaming the folder fails while any file in it is open,
+    so the folder is renamed first and deleted only if that worked. Returns False if kept.
+    """
+    if not WINDOWS:
+        shutil.rmtree(path, ignore_errors=True)
+        return True
+    doomed = f'{path}.delete-{os.getpid()}'
+    try:
+        os.rename(path, doomed)
+    except OSError:
+        return False
+    shutil.rmtree(doomed, ignore_errors=True)
+    return True
+
+
 def remove_old_copies(versions, target):
-    """Keep only the newest copies (and never the one just made)."""
-    copies = sorted((d for d in os.listdir(versions) if os.path.isdir(os.path.join(versions, d))),
-                    key=lambda d: os.path.getmtime(os.path.join(versions, d)), reverse=True)
+    """Keep only the newest copies (and never the one just made, nor one in use)."""
+    for name in os.listdir(versions):
+        if '.delete-' in name:  # left over from an earlier, interrupted removal
+            shutil.rmtree(os.path.join(versions, name), ignore_errors=True)
+    # Newest first, by the install time in the name (<version>-<YYYYmmddHHMMSS>): a folder's
+    # mtime changes when files in it are removed, so it cannot be trusted.
+    copies = sorted((d for d in os.listdir(versions)
+                     if os.path.isdir(os.path.join(versions, d)) and '.delete-' not in d),
+                    key=lambda d: d.rsplit('-', 1)[-1], reverse=True)
     for old in copies[KEEP_VERSIONS:]:
         if os.path.join(versions, old) != target:
-            shutil.rmtree(os.path.join(versions, old), ignore_errors=True)
+            remove_copy(os.path.join(versions, old))
 
 
 def uninstall(args):
@@ -648,11 +777,22 @@ def uninstall(args):
         os.remove(desktop)
     if our_wrapper(os.path.expanduser(WRAPPER)):
         os.remove(os.path.expanduser(WRAPPER))
-    shutil.rmtree(os.path.join(base, 'versions'), ignore_errors=True)
+    versions = os.path.join(base, 'versions')
+    kept = [d for d in (os.listdir(versions) if os.path.isdir(versions) else [])
+            if not remove_copy(os.path.join(versions, d))]
+    if kept:
+        print(t('in_use', path=os.path.join(versions, kept[0])))
+    elif os.path.isdir(versions):
+        shutil.rmtree(versions, ignore_errors=True)
     for name in ['claude-pl', 'claude-pl.pyw', 'installation.json', 'installer.py', 'source-stamp',
                  'update.log', '.update.lock', LAUNCHER_EXE]:
         if os.path.exists(os.path.join(base, name)):
-            os.remove(os.path.join(base, name))
+            try:
+                os.remove(os.path.join(base, name))
+            except OSError:  # Windows: the launcher may be running
+                pass
+    if args.purge and kept:
+        return  # never rmtree a running copy; in_use already says what to do
     if args.purge:
         shutil.rmtree(base, ignore_errors=True)
         print(t('removed_all'))
@@ -683,6 +823,11 @@ def main(argv=None):
         fail(t('linux_only'))
     if not WINDOWS and os.geteuid() == 0:
         fail(t('no_root'))
+    if packaged():
+        if os.environ.get(OUTSIDE_ENV):
+            fail(t('still_packaged'))
+        print(t('outside'))
+        sys.exit(run_outside_package(argv))
     uninstall(args) if args.uninstall else install(args)
 
 

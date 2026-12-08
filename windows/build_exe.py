@@ -16,6 +16,13 @@ ROOT = os.path.dirname(HERE)
 DIST = os.path.join(ROOT, 'dist')
 
 
+def clean_environment():
+    """Without TCL_LIBRARY/TK_LIBRARY/_PYI_* left over from another PyInstaller program:
+    with a stale TCL_LIBRARY, PyInstaller decides tkinter is broken and leaves it out."""
+    return {k: v for k, v in os.environ.items()
+            if k.upper() not in ('TCL_LIBRARY', 'TK_LIBRARY') and not k.upper().startswith('_PYI_')}
+
+
 def main():
     if sys.platform != 'win32':
         sys.exit('Build the setup program on Windows.')
@@ -27,7 +34,7 @@ def main():
             '--name', 'claude-pl-setup', '--paths', work, '--hidden-import', 'claude_pl_install',
             '--distpath', DIST, '--workpath', os.path.join(work, 'build'), '--specpath', work,
             os.path.join(HERE, 'setup_gui.py'),
-        ], check=True)
+        ], check=True, env=clean_environment())
     print('Built', os.path.join(DIST, 'claude-pl-setup.exe'))
 
 
