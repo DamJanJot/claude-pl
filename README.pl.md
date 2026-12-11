@@ -49,16 +49,16 @@ Instalator mówi po polsku, gdy system jest po polsku. Język wybierzesz też r�
 
 ### Windows
 
-Wymagania: Windows 10 lub 11 i oficjalna aplikacja Claude (z Microsoft Store albo z claude.com).
+Wymagania: Windows 10 (wersja 2004 lub nowsza) albo 11. Nie musisz wcześniej instalować Claude: jeśli brakuje oficjalnej aplikacji, instalator sam ją zainstaluje (pakiet od Anthropic przez winget albo ze strony w Microsoft Store, którą otworzy), a potem zainstaluje Claude PL. Przycisk ma wtedy napis **Zainstaluj Claude i Claude PL**.
 
 1. Pobierz **`claude-pl-setup.exe`** z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) i uruchom go. Plik nie jest podpisany, więc Windows SmartScreen może ostrzec: kliknij **Więcej informacji → Uruchom mimo to**. Uprawnienia administratora nie są potrzebne.
 2. Wybierz tryb (zalecany: **ten sam profil co Claude**) i kliknij **Zainstaluj**. Instalator kopiuje Claude (około 800 MB), to trwa chwilę.
-3. Kliknij **Uruchom Claude PL**. Jeśli działa oficjalny Claude, instalator zaproponuje, że go zamknie: na tym samym profilu może działać tylko jeden z nich. Później uruchamiaj **Claude PL** z menu Start.
+3. Kliknij **Uruchom Claude PL** i zaloguj się, jeśli to nowa instalacja Claude. Jeśli działa oficjalny Claude, instalator zaproponuje, że go zamknie: na tym samym profilu może działać tylko jeden z nich. Później uruchamiaj **Claude PL** z menu Start.
 4. Interfejs od razu jest po polsku. Przełączysz go w **Ustawienia → Język** (kafelek **Polski**).
 
 Aby zaktualizować lub usunąć Claude PL, uruchom ponownie `claude-pl-setup.exe`.
 
-Mając Pythona 3, możesz też użyć skryptu: z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) (`python claude-pl-install.py`) albo z repozytorium:
+Mając Pythona 3, możesz też użyć skryptu: z zakładki [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) (`python claude-pl-install.py`; z `--install-claude` najpierw zainstaluje brakującego Claude) albo z repozytorium:
 
 ```powershell
 git clone https://github.com/DamJanJot/claude-pl.git

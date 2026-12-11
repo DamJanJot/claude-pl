@@ -26,7 +26,7 @@ import struct
 import subprocess
 import sys
 
-ADDON_VERSION = '1.4.3'
+ADDON_VERSION = '1.4.4'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTENSION_SRC = os.path.join(HERE, 'extension')
 EXTENSION_FILES = ['loader.cjs', 'native-menu.cjs', 'native-labels.json', 'addon-preload.cjs']
@@ -37,7 +37,9 @@ HOOK = ('try{require(require("path").join(process.resourcesPath,"claude-pl-exten
 KEEP_VERSIONS = 2
 WINDOWS = sys.platform == 'win32'
 # Windows: the Microsoft Store package and the older per-user (Squirrel) install.
-APPX_NAME = 'AnthropicPBC.Claude'
+# Claude as an MSIX package: from the Microsoft Store (AnthropicPBC.Claude), or from claude.com
+# and winget (Claude, family Claude_pzs8sxrjxfjjc). Both are Anthropic's.
+APPX_FAMILIES = {'AnthropicPBC.Claude': 'AnthropicPBC.Claude_fnn82j28hfe8t', 'Claude': 'Claude_pzs8sxrjxfjjc'}
 SHORTCUT_NAME = 'Claude PL.lnk'
 # --main: a claude-desktop wrapper earlier in PATH than /usr/bin, so the app's own
 # menu entry (Exec=claude-desktop) and claude:// links start the translated copy.
@@ -78,6 +80,16 @@ MESSAGES = {
         'h_main': 'make the translated copy the main Claude app: same profile and sign-in, '
                   'the regular "Claude" menu entry, rebuilt automatically after Claude updates',
         'h_if_changed': 'only reinstall when the official Claude app has changed (used by the --main wrapper)',
+        'h_install_claude': 'Windows: if the official Claude app is missing, install it first (winget, '
+                            'or the Microsoft Store page)',
+        'claude_missing': 'The official Claude app is not installed. Installing it first...',
+        'claude_winget': 'Installing Claude from Anthropic with winget (package Anthropic.Claude). '
+                         'This may take a few minutes...',
+        'claude_store': 'Opening the Claude page in the Microsoft Store: '
+                        'click Get or Install there. Waiting for the installation (up to 15 minutes)...',
+        'claude_installed': 'Claude {version} is installed.',
+        'claude_not_installed': 'the official Claude app was not installed, so Claude PL cannot be installed. '
+                                'Install Claude from the Microsoft Store or claude.com/download, then try again.',
         'main_done': '\nDone. The regular "Claude" entry in the application menu now starts Claude with '
                      'the Polish add-on. Quit Claude with Ctrl+Q and start it again to switch.',
         'main_path': '{wrapper} must come before /usr/bin in PATH (it does on most systems via ~/.profile).',
@@ -126,6 +138,17 @@ MESSAGES = {
         'h_main': 'zrób z kopii z tłumaczeniem główną aplikację Claude: ten sam profil i logowanie, '
                   'zwykły skrót „Claude” w menu, automatyczna przebudowa po aktualizacji Claude',
         'h_if_changed': 'instaluj tylko, gdy oficjalny Claude się zmienił (używane przez skrypt z --main)',
+        'h_install_claude': 'Windows: jeśli brakuje oficjalnej aplikacji Claude, najpierw ją zainstaluj (winget '
+                            'albo strona w Microsoft Store)',
+        'claude_missing': 'Oficjalna aplikacja Claude nie jest zainstalowana. Najpierw ją instaluję...',
+        'claude_winget': 'Instalowanie Claude od Anthropic przez winget (pakiet Anthropic.Claude). '
+                         'To może potrwać kilka minut...',
+        'claude_store': 'Otwieram stronę Claude w Microsoft Store: '
+                        'kliknij tam Pobierz lub Zainstaluj. Czekam na instalację (do 15 minut)...',
+        'claude_installed': 'Claude {version} jest zainstalowany.',
+        'claude_not_installed': 'oficjalna aplikacja Claude nie została zainstalowana, więc nie można zainstalować '
+                                'Claude PL. Zainstaluj Claude z Microsoft Store lub claude.com/download '
+                                'i spróbuj ponownie.',
         'main_done': '\nGotowe. Zwykły skrót „Claude” w menu aplikacji uruchamia teraz Claude z polskim '
                      'dodatkiem. Zamknij Claude przez Ctrl+Q i uruchom go ponownie, aby przełączyć.',
         'main_path': '{wrapper} musi być w PATH przed /usr/bin (zwykle jest, dzięki ~/.profile).',
@@ -188,8 +211,11 @@ def powershell(script, env=None):
 
 
 def appx_package():
-    """InstallLocation and PackageFamilyName of the Microsoft Store Claude, or (None, None)."""
-    out = powershell(f"$p = Get-AppxPackage -Name {APPX_NAME} | Sort-Object Version -Descending | "
+    """InstallLocation and PackageFamilyName of Claude installed as a package, or (None, None)."""
+    names = ', '.join(f"'{name}'" for name in APPX_FAMILIES)
+    families = ', '.join(f"'{family}'" for family in APPX_FAMILIES.values())
+    out = powershell(f"$p = {names} | ForEach-Object {{ Get-AppxPackage -Name $_ }} | "
+                     f"Where-Object {{ $_.PackageFamilyName -in @({families}) }} | Sort-Object Version -Descending | "
                      "Select-Object -First 1; if ($p) { $p.InstallLocation; $p.PackageFamilyName }")
     lines = out.splitlines()
     return (lines[0].strip(), lines[1].strip()) if len(lines) >= 2 else (None, None)
@@ -199,7 +225,7 @@ def source_candidates():
     if not WINDOWS:
         return SOURCE_CANDIDATES
     location, _ = appx_package()
-    candidates = [os.path.join(location, 'app')] if location else []
+    candidates = [os.path.join(location, 'app'), location] if location else []
     squirrel = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'AnthropicClaude')
     if os.path.isdir(squirrel):
         candidates += sorted((os.path.join(squirrel, d) for d in os.listdir(squirrel) if d.startswith('app-')),
@@ -211,14 +237,86 @@ def app_executable():
     return 'claude.exe' if WINDOWS else 'claude-desktop'
 
 
-def find_source(explicit):
-    for path in ([explicit] if explicit else source_candidates()):
+def detect_source():
+    """The official Claude app's folder, or None when it is not installed."""
+    for path in source_candidates():
         if path and os.path.isfile(os.path.join(path, 'resources', 'app.asar')) and \
                 os.path.isfile(os.path.join(path, app_executable())):
             return os.path.realpath(path)
+    return None
+
+
+def find_source(explicit):
     if explicit:
+        if os.path.isfile(os.path.join(explicit, 'resources', 'app.asar')) and \
+                os.path.isfile(os.path.join(explicit, app_executable())):
+            return os.path.realpath(explicit)
         fail(t('bad_source', path=explicit))
-    fail(t('no_source'))
+    return detect_source() or fail(t('no_source'))
+
+
+WINGET_ID = 'Anthropic.Claude'
+STORE_PAGE = 'ms-windows-store://pdp/?ProductId=9P6K58THS811'
+
+
+def winget_path():
+    found = shutil.which('winget')
+    if found:
+        return found
+    alias = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WindowsApps', 'winget.exe')
+    return alias if os.path.isfile(alias) else None
+
+
+def wait_for_source(seconds):
+    """Poll until the official Claude app shows up, for at most `seconds`."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        source = detect_source()
+        if source or time.monotonic() >= deadline:
+            return source
+        time.sleep(5)
+
+
+def install_official_claude():
+    """Windows: install the official Claude app from Anthropic and return its folder.
+
+    winget installs the Anthropic.Claude package (Anthropic's own installer from
+    downloads.claude.ai) without asking anything. Without winget, or when it fails,
+    the Claude page in the Microsoft Store opens and the installer waits for it.
+    """
+    print(t('claude_missing'), flush=True)
+    winget = winget_path()
+    if winget:
+        print(t('claude_winget'), flush=True)
+        try:
+            process = subprocess.Popen(
+                [winget, 'install', '--id', WINGET_ID, '--exact', '--source', 'winget', '--silent',
+                 '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf8', errors='replace',
+                creationflags=0x08000000, env=child_environment())
+            for line in process.stdout:
+                # winget draws progress bars with \r and block characters; keep the readable lines.
+                line = line.split('\r')[-1].strip()
+                if line and any(c.isalpha() for c in line) and not set(line) & set('█▒'):
+                    print('  ' + line, flush=True)
+            process.wait(timeout=1800)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'  winget: {error}', flush=True)
+        source = wait_for_source(120)
+        if source:
+            print(t('claude_installed', version=app_version(source)), flush=True)
+            return source
+    try:
+        os.startfile(STORE_PAGE)
+    except OSError:
+        fail(t('claude_not_installed'))
+    print(t('claude_store'), flush=True)
+    source = wait_for_source(15 * 60)
+    if not source:
+        fail(t('claude_not_installed'))
+    print(t('claude_installed', version=app_version(source)), flush=True)
+    return source
 
 
 # --- asar ------------------------------------------------------------------
@@ -366,12 +464,15 @@ def write_shortcut(path, target, arguments, icon, description):
 
 
 def windows_main_profile():
-    """The official Claude's data folder: the Store app keeps it in %LOCALAPPDATA%\\Claude-Data."""
+    """The official Claude's data folder.
+
+    Claude installed as a package keeps it in %LOCALAPPDATA%\\Claude-Data\\<package family>, also
+    before its first start (right after the installer has installed Claude); the older
+    per-user install uses %APPDATA%\\Claude.
+    """
     _, family = appx_package()
     if family:
-        folder = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Claude-Data', family.lower())
-        if os.path.isdir(folder):
-            return folder
+        return os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Claude-Data', family.lower())
     return os.path.join(os.environ.get('APPDATA', ''), 'Claude')
 
 
@@ -565,6 +666,8 @@ def install(args):
     for name in EXTENSION_FILES:
         if name not in EMBEDDED and not os.path.isfile(os.path.join(EXTENSION_SRC, name)):
             fail(t('missing_file', name=name))
+    if WINDOWS and args.install_claude and not args.source and not detect_source():
+        install_official_claude()
     source = find_source(args.source)
     base = os.path.abspath(os.path.expanduser(args.base))
     stamp_file = os.path.join(base, 'source-stamp')
@@ -818,6 +921,7 @@ def main(argv=None):
     parser.add_argument('--lang', choices=sorted(MESSAGES), help=t('h_lang'))
     parser.add_argument('--main', action='store_true', help=t('h_main'))
     parser.add_argument('--if-changed', action='store_true', help=t('h_if_changed'))
+    parser.add_argument('--install-claude', action='store_true', help=t('h_install_claude'))
     args = parser.parse_args(argv)
     if sys.platform not in ('linux', 'win32'):
         fail(t('linux_only'))

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.4 — 2026-12-11
+
+Windows setup program:
+
+- One download is enough: if the official Claude app is not installed, `claude-pl-setup.exe` installs it first (Anthropic's `Anthropic.Claude` package through winget; without winget it opens the Claude page in the Microsoft Store and waits), then installs Claude PL. The button reads "Zainstaluj Claude i Claude PL". From the command line: `--install-claude`.
+- Claude installed from claude.com or winget (package family `Claude_pzs8sxrjxfjjc`) is now found; only the Microsoft Store package was looked for before. The shared profile is its `%LOCALAPPDATA%\Claude-Data` folder, also before Claude's first start.
+- Fix: every button in the setup window started disabled. Since Python 3.13, which builds the exe, `root.busy` is Tk's own `busy()` method, so the window always looked busy.
+
 ## 1.4.3 — 2026-12-11
 
 More translations, about 560 new strings (4485 in total):
