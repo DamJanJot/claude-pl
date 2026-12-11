@@ -1,6 +1,6 @@
 # Maintainer: DamJanJot <131472474+DamJanJot@users.noreply.github.com>
 pkgname=claude-pl
-pkgver=1.4.3
+pkgver=1.4.4
 pkgrel=1
 pkgdesc='Unofficial Polish translation of the Claude Desktop app (including the Code tab and Settings)'
 arch=('any')
@@ -9,7 +9,7 @@ license=('MIT')
 depends=('claude-desktop' 'python')
 install=claude-pl.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('3db9771e7591b085467f1efcbae48d8dae4effe91f35983ae5ce561bf7bafb5a')
+sha256sums=('ae8e57f91cd896bccc184afe34d9adb1058b3a38e7f6899c016c4b8c22869320')
 
 package() {
   cd "$pkgname-$pkgver"
