@@ -64,13 +64,15 @@ def gui():
         'Instalator robi kopię Twojej aplikacji Claude z polskim dodatkiem i dodaje do menu Start skrót '
         '„Claude PL”. Oficjalna aplikacja zostaje bez zmian. To nie jest produkt Anthropic.')).pack(anchor='w', pady=(4, 10))
 
-    try:
-        source = installer.find_source(None)
-        source_text = f'Znaleziony Claude: {installer.app_version(source)}'
-    except SystemExit:
-        source = None
-        source_text = 'Nie znaleziono aplikacji Claude. Zainstaluj ją najpierw (Microsoft Store lub claude.com).'
-    status = ttk.Label(frame, text=source_text)
+    # Not root.busy: since Python 3.13 that is Tk's own busy() method, always true.
+    state = {'source': installer.detect_source(), 'installed_claude': False, 'busy': False}
+
+    def source_text():
+        if state['source']:
+            return f'Znaleziony Claude: {installer.app_version(state["source"])}'
+        return ('Nie znaleziono oficjalnej aplikacji Claude. Instalator najpierw ją zainstaluje '
+                '(pakiet od Anthropic przez winget albo Microsoft Store), a potem Claude PL.')
+    status = ttk.Label(frame, text=source_text(), wraplength=580, justify='left')
     status.pack(anchor='w')
 
     info = installed_info()
@@ -98,9 +100,11 @@ def gui():
 
     def refresh():
         present = installed_info() is not None
-        busy = getattr(root, 'busy', False)
-        install_button.configure(text='Zaktualizuj' if present else 'Zainstaluj',
-                                 state='disabled' if busy or not source else 'normal')
+        busy = state['busy']
+        label = 'Zaktualizuj' if present else 'Zainstaluj'
+        if not state['source']:
+            label = 'Zainstaluj Claude i Claude PL'
+        install_button.configure(text=label, state='disabled' if busy else 'normal')
         launch_button.configure(state='normal' if present and not busy else 'disabled')
         uninstall_button.configure(state='normal' if present and not busy else 'disabled')
 
@@ -117,7 +121,7 @@ def gui():
         root.after(100, pump)
 
     def run(argv, done=None):
-        root.busy = True
+        state['busy'] = True
         refresh()
 
         def work():
@@ -137,7 +141,11 @@ def gui():
         threading.Thread(target=work, daemon=True).start()
 
     def finished(ok, done):
-        root.busy = False
+        state['busy'] = False
+        if not state['source']:
+            state['source'] = installer.detect_source()
+            state['installed_claude'] = bool(state['source'])
+            status.configure(text=source_text())
         refresh()
         if ok and done:
             done()
@@ -145,8 +153,9 @@ def gui():
             messagebox.showerror('Claude PL', 'Coś poszło nie tak. Szczegóły są w oknie powyżej.')
 
     def do_install():
-        argv = ['--lang', 'pl'] + (['--main'] if mode.get() == 'main' else [])
-        output.put('Kopiowanie aplikacji Claude (około 800 MB), to może potrwać minutę...\n')
+        argv = ['--lang', 'pl', '--install-claude'] + (['--main'] if mode.get() == 'main' else [])
+        if state['source']:
+            output.put('Kopiowanie aplikacji Claude (około 800 MB), to może potrwać minutę...\n')
         run(argv, done=lambda: messagebox.askyesno(
             'Claude PL', 'Gotowe. Uruchomić teraz Claude PL?') and do_launch())
 
@@ -155,11 +164,13 @@ def gui():
         if not current:
             messagebox.showerror('Claude PL', 'Claude PL nie jest zainstalowany.')
             return
+        source = state['source']
         if current.get('main') and source:
-            # Only the shared profile needs the official app closed.
+            # Only the shared profile needs the official app closed. A Claude the installer
+            # has just installed (and its installer started) is closed without asking.
             running = official_processes(source)
             if running:
-                if not messagebox.askyesno('Claude PL', (
+                if not state['installed_claude'] and not messagebox.askyesno('Claude PL', (
                         'Oficjalny Claude jest teraz uruchomiony. Na tym samym profilu może działać tylko '
                         'jeden z nich.\n\nZamknąć oficjalnego Claude i uruchomić Claude PL? Trwające '
                         'odpowiedzi i zadania w Claude zostaną przerwane.')):

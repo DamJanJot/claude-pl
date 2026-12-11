@@ -51,16 +51,16 @@ The installer speaks Polish if your system language is Polish. Use `--lang en` o
 
 ### Windows
 
-Requirements: Windows 10 or 11 and the official Claude app (from the Microsoft Store or claude.com).
+Requirements: Windows 10 (version 2004 or later) or 11. You do not need to install Claude first: if the official Claude app is missing, the setup program installs it (Anthropic's own package, through winget, or from the Microsoft Store page it opens), then installs Claude PL. The button then reads **Zainstaluj Claude i Claude PL** (Install Claude and Claude PL).
 
 1. Download **`claude-pl-setup.exe`** from [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) and run it. It is not signed, so Windows SmartScreen may warn you: click **More info → Run anyway**. No administrator rights are needed.
 2. Pick the mode (**the same profile as Claude** is recommended) and click **Zainstaluj** (Install). The window is in Polish. It copies Claude (about 800 MB), which takes a minute.
-3. Click **Uruchom Claude PL** (Start Claude PL). If the official Claude is running, the setup program offers to quit it first: only one of them can run on the same profile. Later, start **Claude PL** from the Start menu.
+3. Click **Uruchom Claude PL** (Start Claude PL) and sign in, if this is a new Claude installation. If the official Claude is running, the setup program offers to quit it first: only one of them can run on the same profile. Later, start **Claude PL** from the Start menu.
 4. The interface is in Polish right away. You can switch it in **Settings → Language** (the **Polski** tile).
 
 Run `claude-pl-setup.exe` again to update or remove Claude PL.
 
-With Python 3 you can also use the script, from [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) (`python claude-pl-install.py`) or from the repository:
+With Python 3 you can also use the script, from [Releases](https://github.com/DamJanJot/claude-pl/releases/latest) (`python claude-pl-install.py`, add `--install-claude` to install the official Claude first when it is missing) or from the repository:
 
 ```powershell
 git clone https://github.com/DamJanJot/claude-pl.git
