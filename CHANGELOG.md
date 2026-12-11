@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.2 — 2026-12-11
+
+Translation fixes in the Code tab and settings:
+
+- Tool rows in the transcript are translated ("Writing karta.py" → "Zapisywanie karta.py", "Failed", "Ran a command", "Used 3 tools"), including grouped headers such as "Ran a command, ran skill". Claude's and your message text stays untouched.
+- The autocompact banner ("Autocompact now defaults to 400K tokens", its body and buttons) and the "Yesterday"/"Today" message dates.
+- Settings: Code (your setup, personal instructions, auto memory, sessions with no folder, folders), Account (personalized greetings, two-step verification) and Usage ("Heads up" pace warning, "Now: …" markers, upgrade button), plus the weekly limit tooltip.
+- New strings in file pane menus, sidebar filters and session menus, the privacy banner and the microphone tooltip. About 200 new translations, 3927 in total.
+
 ## 1.4.1 — 2026-12-08
 
 Windows fixes:
