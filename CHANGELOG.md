@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.3 — 2026-12-11
+
+More translations, about 560 new strings (4485 in total):
+
+- Settings → Notifications descriptions, the account menu usage line ("45% · resets Wed" → "45% · odnowienie: śr.", with Polish day abbreviations) and the "Ctrl+Enter to send now" placeholder.
+- Transcript: "6 minutes ago" and other relative times with Polish plural forms, "Ran 5 commands", "Session was interrupted · worked on the next try", "Sent for you: …".
+- Strings from the most visible parts of the Code tab and settings found by scanning the app: the file and browser panes, side chats, session and connection messages, cloud environments, settings.json editor, worktree and simulator storage, memory, Dispatch and project messages.
+
 ## 1.4.2 — 2026-12-11
 
 Translation fixes in the Code tab and settings:
