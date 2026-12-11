@@ -50,6 +50,14 @@
       .replace(/\b(\d+)\s?(?:days?|d)\b/g, (_, n) => n + (n === '1' ? ' dzień' : ' dni')).replace(/\b(\d+)\s?(?:sec|secs|seconds?|s)\b/g, '$1 s')
       .replace(/\bless than a minute\b/g, 'mniej niż minutę').replace(/\ba minute\b/g, 'minutę').replace(/\ban hour\b/g, 'godzinę');
   }
+  const codeDays = { Monday: 'w poniedziałek', Tuesday: 'we wtorek', Wednesday: 'w środę', Thursday: 'w czwartek',
+                     Friday: 'w piątek', Saturday: 'w sobotę', Sunday: 'w niedzielę', today: 'dziś', tomorrow: 'jutro' };
+  const codeDayParts = { morning: 'rano', afternoon: 'po południu', evening: 'wieczorem', night: 'w nocy' };
+  function codeWhen(text) {
+    const [day, part] = text.split(' ');
+    if (!Object.hasOwn(codeDays, day) || (part && !Object.hasOwn(codeDayParts, part))) return text;
+    return codeDays[day] + (part ? ' ' + codeDayParts[part] : '');
+  }
   const codePatterns = [
     [/^(\d+(?:[.,]\d+)?)% used$/, (_, n) => 'Wykorzystano ' + n + '%'],
     [/^(\d+(?:[.,]\d+)?)% of your weekly limit used\.?$/, (_, n) => 'Wykorzystano ' + n + '% limitu tygodniowego.'],
@@ -128,9 +136,24 @@
     [/^Department: (.+)$/, (_, n) => 'Dział: ' + n], [/^Industry: (.+)$/, (_, n) => 'Branża: ' + n],
     [/^Resize ((?:Chat|Terminal|Browser|Files|Changes)(?:(?:, | and )(?:Chat|Terminal|Browser|Files|Changes))*)$/, (_, list) => 'Zmień rozmiar: ' + list.replace(/Chat/g, 'czat').replace(/Terminal/g, 'terminal').replace(/Browser/g, 'przeglądarka').replace(/Files/g, 'pliki').replace(/Changes/g, 'zmiany').replace(/ and /g, ' i ')],
     [/^(.+)\. Running$/, (_, n) => n + '. Działa'],
+    // Autocompact announcement (text comes from the server, with numbers and model names).
+    [/^Weekly · (all|All) models(: \d+%)?$/, (_, a, p) => 'Tydzień · wszystkie modele' + (p || '')],
+    [/^Folders \((\d+)\)$/, (_, n) => 'Foldery (' + n + ')'],
+    [/^Now: day (\d+) of (\d+)$/, (_, a, b) => 'Teraz: dzień ' + a + ' z ' + b],
+    [/^Now: (?:(\d+) hr)? ?(?:(\d+) min)? of (\d+) hr$/, (_, h, m, t) =>
+      'Teraz: ' + [h && h + ' godz.', m && m + ' min'].filter(Boolean).join(' ') + ' z ' + t + ' godz.'],
+    [/^Heads up\. At this pace you[’']ll run out (.+?)(?:, before (today|tomorrow|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[’']s reset)?\.$/,
+      (_, when, reset) => 'Uwaga: w tym tempie limit skończy się ' + codeWhen(when) +
+        (reset ? ', przed odnowieniem ' + codeWhen(reset) : '') + '.'],
+    [/^Autocompact now defaults to (\S+) tokens$/, (_, n) => 'Automatyczne kompaktowanie domyślnie przy ' + n + ' tokenów'],
+    [/^Auto will now compact near (\S+) tokens instead of (\S+)\. Quality should stay the same for most tasks at lower usage and cost, especially on long sessions\. You can change your model[’']s compaction threshold at any time with( \/autocompact\.)?$/,
+      (_, a, b, cmd) => 'Tryb automatyczny będzie teraz kompaktować kontekst przy około ' + a + ' tokenów zamiast ' + b + '. W większości zadań jakość powinna zostać taka sama przy mniejszym zużyciu i koszcie, zwłaszcza w długich sesjach. Próg kompaktowania dla swojego modelu zmienisz w każdej chwili poleceniem' + (cmd ? ' /autocompact.' : '')],
+    [/^Apply \(all models\)$/, () => 'Zastosuj (wszystkie modele)'],
+    [/^Apply \((.+) only\)$/, (_, m) => 'Zastosuj (tylko ' + m + ')'],
+    [/^Keep (\d+(?:\.\d+)?[KM])$/, (_, n) => 'Zostaw ' + n],
   ];
   function codePattern(value) {
-    if (value.length > 200) return undefined;
+    if (value.length > 400) return undefined;
     for (const [pattern, replace] of codePatterns) if (pattern.test(value)) return value.replace(pattern, replace);
     return undefined;
   }
@@ -170,6 +193,66 @@
       if (node.nodeType === Node.TEXT_NODE && codeListLabels.has(node.nodeValue.trim())) codeText(node);
     }
   }
+  // Code tab transcript: every entry, tool rows included, sits inside [data-message-id],
+  // so the whole transcript is protected. Only the app's own fixed tool-row labels and
+  // statuses are translated there (exact strings from the app, or a verb + file name),
+  // never message text: Claude's text is .standard-markdown / .progressive-markdown (the
+  // .font-claude-response wrapper holds the whole turn, tool rows too), yours is
+  // [data-transcript-words].
+  const codeTranscriptStrong = 'script, style, noscript, svg, [data-claude-pl], [contenteditable], textarea, input, pre, code, iframe, ' +
+    '[role="textbox"], [data-message-author-role], [data-testid="user-message"], [data-testid="assistant-message"], ' +
+    '.font-claude-message, .standard-markdown, .progressive-markdown, .prose, [data-testid="artifact-content"], ' +
+    '[data-transcript-words], .xterm, .monaco-editor, .cm-editor, [data-testid="chat-input"], [data-testid="session-row"], a[href]';
+  const codeTranscriptLabels = new Set(["Setup", "Updating the plan", "Updated the plan", "Running an agent", "Ran an agent", "Reading a file", "Read a file", "Creating a file", "Created a file", "Editing a file", "Edited a file", "Editing files", "Edited files", "Editing a notebook", "Edited a notebook", "Opening file", "Opened file", "Updating file", "Updated file", "Closing file", "Closed file", "Deleting file", "Deleted file", "Searching files", "Searched files", "Sharing files", "Shared files", "Running code", "Ran code", "Looking for files", "Looked for files", "Searching past chats", "Searched past chats", "Searching project knowledge", "Searched project knowledge", "Reading memory", "Read memory", "Updating memory", "Updated memory", "Searching Google Drive", "Searched Google Drive", "Reading a page", "Read a page", "Searching the web", "Searched the web", "Stopping a command", "Stopped a command", "Running terminal", "Ran terminal", "Asking a question", "Asked a question", "Checking command output", "Checked command output", "Starting a plan", "Started a plan", "Listing files", "Listed files", "Marking chapter", "Marked chapter", "Suggesting skills", "Suggested skills", "Sending notification", "Sent notification", "Sending message", "Sent message", "Proposing a plan", "Proposed a plan", "Running skill", "Ran skill", "Loading tools", "Loaded tools", "Listing resources", "Listed resources", "Reading resource", "Read resource", "Starting preview", "Started preview", "Taking preview screenshot", "Taked preview screenshot", "Clicking preview element", "Clicked preview element", "Typing in preview", "Typed in preview", "Scrolling preview", "Scrolled preview", "Selecting preview element", "Selected preview element", "Running preview script", "Ran preview script", "Resizing preview", "Resized preview", "Stopping preview", "Stopped preview", "Listing previews", "Listed previews", "Taking preview snapshot", "Taked preview snapshot", "Filling preview field", "Filled preview field", "Viewing preview logs", "Viewed preview logs", "Viewing console logs", "Viewed console logs", "Viewing network activity", "Viewed network activity", "Inspecting preview element", "Inspected preview element", "Reading widget context", "Read widget context", "Running a command", "Ran a command", "Updating an artifact", "Updated an artifact", "Using an app", "Used an app", "Using artifacts", "Used artifacts", "Using artifact data", "Used artifact data", "Using artifact comments", "Used artifact comments", "Reading task", "Read task", "Listing tasks", "Listed tasks", "Stopping task", "Stopped task", "Reading project info", "Read project info", "Searching project", "Searched project", "Taking screenshot", "Taked screenshot", "Clicking", "Clicked", "Dragging", "Dragged", "Moving mouse", "Moved mouse", "Typing", "Typed", "Pressing key", "Pressed key", "Scrolling", "Scrolled", "Browser action", "Stopped reading file", "Stopped creating file", "Stopped editing file", "Stopped searching past chats", "Stopped searching project knowledge", "Stopped loading tools", "Stopped running the command", "Completed task", "Started task", "Reset task to pending", "Removed task", "Added task", "Updated task status", "Renamed task", "Updated task", "Failed", "Command failed", "Stopped", "Denied", "Blocked", "Needs approval", "Done", "Running", "Completed", "Queued", "Skipped", "Passed", "Starting…", "Today", "Yesterday"]);
+  // A file name: no spaces, with a dot or a path separator, so a sentence never matches.
+  const codeFileName = String.raw`([^\s]*[./\\][^\s]*)`;
+  const codeTranscriptPatterns = [
+    [new RegExp('^Writing ' + codeFileName + '$'), (_, f) => 'Zapisywanie ' + f],
+    [new RegExp('^Editing ' + codeFileName + '$'), (_, f) => 'Edytowanie ' + f],
+    [new RegExp('^Reading ' + codeFileName + '$'), (_, f) => 'Czytanie ' + f],
+    [new RegExp('^Deleting ' + codeFileName + '$'), (_, f) => 'Usuwanie ' + f],
+    [/^Writing project file (.+)$/, (_, f) => 'Zapisywanie pliku projektu ' + f],
+    [/^Reading project file (.+)$/, (_, f) => 'Czytanie pliku projektu ' + f],
+    [/^Deleting project file (.+)$/, (_, f) => 'Usuwanie pliku projektu ' + f],
+    [/^Added task: (.+)$/, (_, t) => 'Dodano zadanie: ' + t],
+    [/^Running skill: (.+)$/, (_, t) => 'Uruchamianie umiejętności: ' + t],
+    [/^Ran skill: (.+)$/, (_, t) => 'Uruchomiono umiejętność: ' + t],
+    [/^Ran a command \((\d+) failed\)$/, (_, n) => 'Uruchomiono polecenie (nieudane: ' + n + ')'],
+    [/^Used (\d+) tools?$/, (_, n) => 'Użyto narzędzi: ' + n],
+  ];
+  function codeTranscriptLabel(value) {
+    if (codeTranscriptLabels.has(value)) return codeLookup(value);
+    for (const [pattern, replace] of codeTranscriptPatterns) if (pattern.test(value)) return value.replace(pattern, replace);
+    return undefined;
+  }
+  function codeTranscriptText(node) {
+    const original = node.nodeValue, value = original && original.trim();
+    if (!value || value.length > 300) return;
+    let polish = codeTranscriptLabel(value);
+    if (polish === undefined && value.includes(', ')) {
+      // A group of tool rows: "Ran a command, ran skill". Each later label starts lower-case.
+      const parts = value.split(', ').map((part, i) => {
+        const label = i === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1);
+        const translated = codeTranscriptLabel(label);
+        return translated === undefined || i === 0 ? translated : translated.charAt(0).toLowerCase() + translated.slice(1);
+      });
+      if (parts.every(part => part !== undefined)) polish = parts.join(', ');
+    }
+    if (polish !== undefined) writeText(node, original.replace(value, polish));
+  }
+  function codeTranscriptScan(root) {
+    if (root.closest(codeTranscriptStrong)) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches(codeTranscriptStrong) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeType === Node.TEXT_NODE) codeTranscriptText(node);
+    }
+  }
+  function codeInTranscript(element) {
+    return !!element.closest('[data-message-id]') && !element.closest(codeTranscriptStrong);
+  }
   // Start-page greetings keep the user's name and only swap the phrase.
   const codeGreetings = [
     [/^Up late, (.+)\?$/, 'Jeszcze nie śpisz, $1?'], [/^Hello, night owl!?$/, 'Witaj, nocny marku!'],
@@ -192,14 +275,15 @@
       const parent = root.parentElement;
       if (parent && !parent.closest(codeProtected)) codeText(root);
       else if (parent && !parent.closest(codeStrong) && codeListLabels.has(root.nodeValue.trim())) codeText(root);
+      else if (parent && codeInTranscript(parent)) codeTranscriptText(root);
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE) return;
-    if (root.closest(codeProtected)) { codeFieldAttrs(root); codeListScan(root); return; }
+    if (root.closest(codeProtected)) { codeFieldAttrs(root); codeListScan(root); if (root.closest('[data-message-id]')) codeTranscriptScan(root); return; }
     codeAttrs(root);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: node => {
-        if (node.nodeType === Node.ELEMENT_NODE && node.matches(codeProtected)) { codeFieldAttrs(node); codeListScan(node); return NodeFilter.FILTER_REJECT; }
+        if (node.nodeType === Node.ELEMENT_NODE && node.matches(codeProtected)) { codeFieldAttrs(node); codeListScan(node); if (node.closest('[data-message-id]')) codeTranscriptScan(node); return NodeFilter.FILTER_REJECT; }
         return NodeFilter.FILTER_ACCEPT;
       },
     });
